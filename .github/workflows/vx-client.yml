@@ -1,0 +1,353 @@
+# Build VX Client
+name: Build VX Client
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: vx-client-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  NDK_VERSION: "27.2.12479018"
+  API: "28"
+  # ccache keeps the object cache small enough to survive the 10 GB per-repo
+  # cache limit and compresses entries, which is what makes a rebuild reuse
+  # objects instead of starting cold.
+  CCACHE_COMPRESS: "true"
+  CCACHE_MAXSIZE: "3G"
+  CCACHE_COMPILERCHECK: "content"
+  CCACHE_SLOPPINESS: "file_stat_matches,include_file_ctime,include_file_mtime,time_macros"
+
+jobs:
+  engine-arm64:
+    name: engine (arm64-v8a)
+    runs-on: ubuntu-latest
+    # arm64 is the slowest job (sse2neon shim on every TU). 180 minutes was
+    # not enough on a 4 vCPU runner; stay under GitHub's 360 minute hard cap.
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: venomxtreme-cs/source-engine-advanced
+          ref: master
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+      - name: Record source commit
+        run: |
+          echo "SRC_REPO=venomxtreme-cs/source-engine-advanced" >> "$GITHUB_ENV"
+          echo "SRC_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 python3-venv python3-pip \
+            git make ccache \
+            zlib1g-dev libbz2-dev libpng-dev libjpeg-dev \
+            libfreetype6-dev libfontconfig1-dev libcurl4-gnutls-dev \
+            libedit-dev libopenal-dev
+      # The NDK is the same bytes every run.  Keeping it in the workspace makes
+      # the cache path a plain relative directory, so no runner-specific SDK
+      # location is baked into the workflow.
+      - name: Cache Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-ci/r27c
+          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
+      - name: Install Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null
+          mkdir -p android-ndk-ci
+          mv "$ANDROID_HOME/ndk/$NDK_VERSION" android-ndk-ci/r27c
+      - name: Point build at the NDK
+        run: |
+          NDK_ROOT="$GITHUB_WORKSPACE/android-ndk-ci/r27c"
+          [ -f "$NDK_ROOT/source.properties" ] || { echo "error: NDK missing at $NDK_ROOT"; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "Using NDK $(sed -n 's/^Pkg.Revision *= *//p' "$NDK_ROOT/source.properties" | head -1)"
+      - name: Apply port patches
+        run: python3 apply-port.py
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: source-engine/.ccache
+          key: ccache-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ github.job }}-
+      - name: Show ccache state
+        run: ccache --show-stats || true
+      - name: Build engine (arm64-v8a)
+        env:
+          API: ${{ env.API }}
+        run: |
+          echo "Engine source: $SRC_REPO@$SRC_SHA"
+          ./build-arm64.sh --engine-only --abi=arm64-v8a
+      # Artifact storage is quota-limited on private repos, so hand the engine
+      # libs to the APK job through the cache instead (separate quota, and the
+      # key is unique per run).
+      - name: Save engine libraries
+        uses: actions/cache/save@v4
+        with:
+          path: out/apk-libs/arm64-v8a
+          key: engine-libs-${{ github.run_id }}-arm64-v8a
+
+  # 32-bit ARM, for the devices that are still armeabi-v7a only.  Runs in
+  # parallel with arm64 and shares nothing but the ccache key prefix, so it adds
+  # no wall clock as long as it stays under the arm64 build time.
+  engine-armv7:
+    name: engine (armeabi-v7a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: venomxtreme-cs/source-engine-advanced
+          ref: master
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+      - name: Record source commit
+        run: |
+          echo "SRC_REPO=venomxtreme-cs/source-engine-advanced" >> "$GITHUB_ENV"
+          echo "SRC_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 python3-venv python3-pip \
+            git make ccache \
+            zlib1g-dev libbz2-dev libpng-dev libjpeg-dev \
+            libfreetype6-dev libfontconfig1-dev libcurl4-gnutls-dev \
+            libedit-dev libopenal-dev
+      - name: Cache Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-ci/r27c
+          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
+      - name: Install Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null
+          mkdir -p android-ndk-ci
+          mv "$ANDROID_HOME/ndk/$NDK_VERSION" android-ndk-ci/r27c
+      - name: Point build at the NDK
+        run: |
+          NDK_ROOT="$GITHUB_WORKSPACE/android-ndk-ci/r27c"
+          [ -f "$NDK_ROOT/source.properties" ] || { echo "error: NDK missing at $NDK_ROOT"; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "Using NDK $(sed -n 's/^Pkg.Revision *= *//p' "$NDK_ROOT/source.properties" | head -1)"
+      - name: Apply port patches
+        run: python3 apply-port.py
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: source-engine/.ccache
+          key: ccache-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ github.job }}-
+      - name: Show ccache state
+        run: ccache --show-stats || true
+      - name: Build engine (armeabi-v7a)
+        env:
+          API: ${{ env.API }}
+        run: |
+          echo "Engine source: $SRC_REPO@$SRC_SHA"
+          ./build-arm64.sh --engine-only --abi=armeabi-v7a
+      - name: Save engine libraries
+        uses: actions/cache/save@v4
+        with:
+          path: out/apk-libs/armeabi-v7a
+          key: engine-libs-${{ github.run_id }}-armeabi-v7a
+
+  # ---------------------------------------------------------------------------
+  # VX Client APK built from the external launcher sources
+  # (https://github.com/venomxtreme-cs/sa-android-launcher) once both engine
+  # ABIs are ready.  The launcher is a Gradle project with no native libraries
+  # of its own, so the engine .so files are staged into
+  # app/src/main/jniLibs/<abi>/ before the build.
+  #
+  # Universal on purpose: a phone that only speaks armeabi-v7a has to get the
+  # same online client, so both ABIs ship in the one signed APK.
+  #
+  # The uploaded artifact contains exactly one file: the signed APK.
+  # ---------------------------------------------------------------------------
+  apk:
+    name: apk (VX Client, signed)
+    needs: [engine-arm64, engine-armv7]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: venomxtreme-cs/source-engine-advanced
+          ref: master
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+      - name: Record source commit
+        run: |
+          echo "SRC_REPO=venomxtreme-cs/source-engine-advanced" >> "$GITHUB_ENV"
+          echo "SRC_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install \
+            "platforms;android-34" \
+            "build-tools;33.0.1" "build-tools;34.0.0" >/dev/null
+
+      - name: Restore arm64 engine libraries
+        uses: actions/cache/restore@v4
+        with:
+          path: out/apk-libs/arm64-v8a
+          key: engine-libs-${{ github.run_id }}-arm64-v8a
+          fail-on-cache-miss: true
+
+      - name: Restore armeabi-v7a engine libraries
+        uses: actions/cache/restore@v4
+        with:
+          path: out/apk-libs/armeabi-v7a
+          key: engine-libs-${{ github.run_id }}-armeabi-v7a
+          fail-on-cache-miss: true
+
+      - name: Clone VX Client launcher
+        run: |
+          git clone --depth 1 \
+            https://github.com/venomxtreme-cs/sa-android-launcher.git launcher
+
+      # The launcher repository still ships an older extras_dir.vpk.  Its touch
+      # textures (buymenu, drop, slot1..5, ...) do not match the button list in
+      # client/touch.cpp, so every touch button logged
+      #   --- Missing Vgui material vgui/touch/<name>
+      # and drew with the error material.  Always overlay the VPK built from
+      # this repository, and refresh the vpk_checksum resource so devices that
+      # already extracted the old copy pull the new one on the next launch.
+      - name: Sync extras assets
+        run: |
+          set -euo pipefail
+          cp -f port/launcher/assets/extras_dir.vpk launcher/app/src/main/assets/extras_dir.vpk
+          sum="$(sha1sum port/launcher/assets/extras_dir.vpk | cut -d' ' -f1)"
+          sed -i -E "s|(<string name=\"vpk_checksum\" translatable=\"false\">)[0-9a-f]*(</string>)|\1${sum}\2|" \
+            launcher/app/src/main/res/values/vpk.xml
+          if ! grep -q "$sum" launcher/app/src/main/res/values/vpk.xml; then
+            echo "error: could not update vpk_checksum"
+            cat launcher/app/src/main/res/values/vpk.xml
+            exit 1
+          fi
+          echo "extras_dir.vpk sha1=$sum"
+
+      - name: Stage native libraries (from this repo)
+        run: |
+          set -euo pipefail
+          echo "Source repository: ${{ github.repository }}"
+          echo "Source commit:     ${{ github.sha }}"
+
+          # The launcher declares compileSdk 29, which is older than the
+          # androidx dependencies it pulls in expect. Compile against 34;
+          # targetSdk (29) is left untouched.
+          sed -i -E 's/compileSdk[[:space:]]+29/compileSdk 34/' launcher/app/build.gradle
+          grep -q 'compileSdk 34' launcher/app/build.gradle || {
+            echo "error: could not patch compileSdk in launcher/app/build.gradle"
+            grep -n 'compileSdk' launcher/app/build.gradle
+            exit 1
+          }
+
+          # Start from an empty jniLibs tree so the APK only ships libraries
+          # produced by this repository's engine build (the artifacts uploaded
+          # earlier in this run), never anything prebuilt in the launcher.
+          rm -rf launcher/app/src/main/jniLibs
+
+          for abi in arm64-v8a armeabi-v7a; do
+            src="out/apk-libs/$abi"
+            [ -d "$src" ] || { echo "error: missing engine libs for $abi ($src)"; exit 1; }
+            dest="launcher/app/src/main/jniLibs/$abi"
+            mkdir -p "$dest"
+            cp -f "$src"/*.so "$dest/"
+          done
+
+          # Hard failure if a core library is absent, i.e. the artifact did not
+          # come from the engine build of this repo/run.
+          for abi in arm64-v8a armeabi-v7a; do
+            for lib in libengine.so libtier0.so libvstdlib.so; do
+              [ -f "launcher/app/src/main/jniLibs/$abi/$lib" ] || {
+                echo "error: $abi/$lib is missing — not from this repo's engine build"
+                exit 1
+              }
+            done
+          done
+          for abi in arm64-v8a armeabi-v7a; do
+            [ -f "launcher/app/src/main/jniLibs/$abi/libclient.so" ] || \
+              echo "warning: $abi/libclient.so not produced by this build"
+          done
+          [ -f launcher/app/src/main/jniLibs/arm64-v8a/libserver.so ] || {
+            echo "error: arm64-v8a/libserver.so missing — not from this repo's engine build"
+            exit 1
+          }
+          [ -f launcher/app/src/main/jniLibs/armeabi-v7a/libserver.so ] || \
+            echo "warning: armeabi-v7a/libserver.so not produced (vanilla 32-bit build)"
+
+          echo "Staged native libraries (sha256):"
+          find launcher/app/src/main/jniLibs -type f -name '*.so' -print0 \
+            | sort -z | xargs -0 sha256sum
+
+      - name: Build APK (Gradle)
+        working-directory: launcher
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Sign APK
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          UNSIGNED="$(find launcher/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -1)"
+          [ -n "$UNSIGNED" ] || { echo "error: Gradle did not produce an APK"; find launcher/app/build/outputs -name '*.apk'; exit 1; }
+          echo "Unsigned APK: $UNSIGNED"
+          mkdir -p out
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" out/VXClient-universal-aligned.apk
+          "$BT/apksigner" sign \
+            --ks port/launcher/debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --out out/VXClient-universal.apk \
+            out/VXClient-universal-aligned.apk
+          rm -f out/VXClient-universal-aligned.apk
+          "$BT/apksigner" verify --print-certs out/VXClient-universal.apk
+          echo "Packaged ABIs:"
+          unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
+
+      # Artifact storage has a repo-wide quota that older runs keep full, so
+      # publish the APK as a release asset instead.  One tag per run, marked
+      # latest, gives a permanent download URL that never hits that quota.
+      - name: Publish signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="vx-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" out/VXClient-universal.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "VX Client $GITHUB_RUN_NUMBER" \
+            --notes "Built from $SRC_REPO@$SRC_SHA" \
+            --latest
