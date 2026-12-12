@@ -337,17 +337,10 @@ jobs:
           echo "Packaged ABIs:"
           unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
 
-      # Artifact storage has a repo-wide quota that older runs keep full, so
-      # publish the APK as a release asset instead.  One tag per run, marked
-      # latest, gives a permanent download URL that never hits that quota.
-      - name: Publish signed APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="vx-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" out/VXClient-universal.apk \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "VX Client $GITHUB_RUN_NUMBER" \
-            --notes "Built from $SRC_REPO@$SRC_SHA" \
-            --latest
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VXClient-universal
+          path: out/VXClient-universal.apk
+          if-no-files-found: error
+          retention-days: 1
