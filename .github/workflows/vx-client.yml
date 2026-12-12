@@ -337,10 +337,18 @@ jobs:
           echo "Packaged ABIs:"
           unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
 
-      - name: Upload signed APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: VXClient-universal
-          path: out/VXClient-universal.apk
-          if-no-files-found: error
-          retention-days: 1
+      - name: Publish to private release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          latest="$(gh release list --repo venomxtreme-cs/source-engine-advanced --limit 1 --json tagName --jq '.[0].tagName')"
+          num="${latest#vx-}"
+          case "$num" in ''|*[!0-9]*) num=82 ;; esac
+          tag="vx-$((num + 1))"
+          echo "Publishing $tag to the private repository"
+          gh release create "$tag" out/VXClient-universal.apk \
+            --repo venomxtreme-cs/source-engine-advanced \
+            --title "VX Client ${tag#vx-}" \
+            --notes "Built from $SRC_REPO@$SRC_SHA" \
+            --latest
