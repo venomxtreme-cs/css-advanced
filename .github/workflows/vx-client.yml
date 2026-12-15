@@ -290,7 +290,7 @@ jobs:
           for abi in arm64-v8a armeabi-v7a; do
             for lib in libengine.so libtier0.so libvstdlib.so; do
               [ -f "launcher/app/src/main/jniLibs/$abi/$lib" ] || {
-                echo "error: $abi/$lib is missing — not from this repo's engine build"
+                echo "error: $abi/$lib is missing â€” not from this repo's engine build"
                 exit 1
               }
             done
@@ -300,7 +300,7 @@ jobs:
               echo "warning: $abi/libclient.so not produced by this build"
           done
           [ -f launcher/app/src/main/jniLibs/arm64-v8a/libserver.so ] || {
-            echo "error: arm64-v8a/libserver.so missing — not from this repo's engine build"
+            echo "error: arm64-v8a/libserver.so missing â€” not from this repo's engine build"
             exit 1
           }
           [ -f launcher/app/src/main/jniLibs/armeabi-v7a/libserver.so ] || \
@@ -342,10 +342,10 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -euo pipefail
-          latest="$(gh release list --repo venomxtreme-cs/source-engine-advanced --limit 1 --json tagName --jq '.[0].tagName')"
-          num="${latest#vx-}"
-          case "$num" in ''|*[!0-9]*) num=82 ;; esac
-          tag="vx-$((num + 1))"
+          latest="$(gh api --paginate repos/venomxtreme-cs/source-engine-advanced/releases --jq '.[].tag_name' 2>/dev/null | grep '^vx-' | sed 's/^vx-//' | sort -n | tail -1 || true)"
+          case "$latest" in ''|*[!0-9]*) latest=91 ;; esac
+          next=$((latest + 1))
+          tag="vx-$next"
           echo "Publishing $tag to the private repository"
           gh release create "$tag" out/VXClient-universal.apk \
             --repo venomxtreme-cs/source-engine-advanced \
