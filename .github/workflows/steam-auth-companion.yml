@@ -1,0 +1,97 @@
+# Build Steam Auth Companion
+#
+# Runs on the public build mirror and checks out the private source repository
+# with the same deploy key the VX Client workflow uses.  The private repository
+# keeps its own copy of this workflow for reference, but its Actions budget is
+# not used for builds.
+name: Build Steam Auth Companion
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: steam-auth-companion-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: venomxtreme-cs/source-engine-advanced
+          ref: master
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+      - name: Record source commit
+        run: |
+          echo "SRC_REPO=venomxtreme-cs/source-engine-advanced" >> "$GITHUB_ENV"
+          echo "SRC_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install \
+            "platforms;android-34" \
+            "build-tools;34.0.0" >/dev/null
+
+      - name: Install .NET Android workload
+        run: dotnet workload install android
+
+      - name: Publish companion
+        run: |
+          dotnet publish companion/SteamAuthCompanion.csproj \
+            -c Release -f net10.0-android \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" \
+            -o out/companion
+
+      - name: Sign APK
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          APK="$(find out/companion -maxdepth 1 -name '*.apk' | head -1)"
+          [ -n "$APK" ] || { echo "error: dotnet publish produced no APK"; find out/companion -name '*.apk'; exit 1; }
+          echo "Built APK: $APK"
+          "$BT/zipalign" -p -f 4 "$APK" out/SteamAuthCompanion-aligned.apk
+          "$BT/apksigner" sign \
+            --ks port/launcher/debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --out out/SteamAuthCompanion.apk \
+            out/SteamAuthCompanion-aligned.apk
+          rm -f out/SteamAuthCompanion-aligned.apk
+          "$BT/apksigner" verify --print-certs out/SteamAuthCompanion.apk
+          unzip -l out/SteamAuthCompanion.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
+
+      - name: Publish to private release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api --paginate repos/venomxtreme-cs/source-engine-advanced/releases --jq '.[].tag_name' 2>/dev/null | grep '^steam-auth-' | sed 's/^steam-auth-//' | sort -n | tail -1 || true)"
+          case "$latest" in ''|*[!0-9]*) latest=17 ;; esac
+          next=$((latest + 1))
+          tag="steam-auth-$next"
+          echo "Publishing $tag to the private repository"
+          gh release create "$tag" out/SteamAuthCompanion.apk \
+            --repo venomxtreme-cs/source-engine-advanced \
+            --title "Steam Auth $next" \
+            --notes "On-device Steam login companion. Built from $SRC_REPO@$SRC_SHA" \
+            --latest
