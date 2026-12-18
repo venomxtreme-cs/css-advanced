@@ -89,9 +89,65 @@ jobs:
           case "$latest" in ''|*[!0-9]*) latest=17 ;; esac
           next=$((latest + 1))
           tag="steam-auth-$next"
+          echo "STEAM_TAG=$tag" >> "$GITHUB_ENV"
           echo "Publishing $tag to the private repository"
           gh release create "$tag" out/SteamAuthCompanion.apk \
             --repo venomxtreme-cs/source-engine-advanced \
             --title "Steam Auth $next" \
             --notes "On-device Steam login companion. Built from $SRC_REPO@$SRC_SHA" \
             --latest
+
+      - name: Publish public update channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=out/SteamAuthCompanion.apk
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          versionCode="$("$BT/aapt" dump badging "$apk" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p")"
+          versionName="$("$BT/aapt" dump badging "$apk" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")"
+          [ -n "$versionCode" ] || { echo "error: aapt could not read versionCode from $apk"; exit 1; }
+          sha="$(sha256sum "$apk" | cut -d' ' -f1)"
+          size="$(stat -c%s "$apk")"
+          published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${STEAM_TAG}/SteamAuthCompanion.apk"
+
+          cat > out/steam-auth.json <<EOF
+          {
+            "schema": 1,
+            "app": "com.venomxtreme.steamauth",
+            "channel": "stable",
+            "versionCode": ${versionCode},
+            "versionName": "${versionName}",
+            "buildStamp": 0,
+            "minimumVersionCode": 0,
+            "mandatory": true,
+            "published": "${published}",
+            "sizeBytes": ${size},
+            "sha256": "${sha}",
+            "apkUrl": "${apk_url}",
+            "notes": [
+              "Steam Auth ${versionName} (build ${versionCode})",
+              "Signed companion from ${SRC_REPO}@${SRC_SHA}"
+            ]
+          }
+          EOF
+          jq . out/steam-auth.json >/dev/null
+
+          gh release create "$STEAM_TAG" "$apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Steam Auth ${STEAM_TAG#steam-auth-}" \
+            --notes "Public update channel: Steam Auth ${versionName} (build ${versionCode})" \
+            --latest
+
+          if ! gh release view steam-auth-channel --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create steam-auth-channel \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Steam Auth update channel" \
+              --notes "Rolling manifest read by installed Steam Auth builds." \
+              --latest=false
+          fi
+          gh release upload steam-auth-channel out/steam-auth.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+          echo "Published $STEAM_TAG and steam-auth-channel manifest (versionCode=$versionCode)"
