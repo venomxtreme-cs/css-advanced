@@ -346,9 +346,66 @@ jobs:
           case "$latest" in ''|*[!0-9]*) latest=91 ;; esac
           next=$((latest + 1))
           tag="vx-$next"
+          echo "VX_TAG=$tag" >> "$GITHUB_ENV"
           echo "Publishing $tag to the private repository"
           gh release create "$tag" out/VXClient-universal.apk \
             --repo venomxtreme-cs/source-engine-advanced \
             --title "VX Client ${tag#vx-}" \
             --notes "Built from $SRC_REPO@$SRC_SHA" \
             --latest
+
+      - name: Publish public update channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=out/VXClient-universal.apk
+          info=launcher/app/build/outputs/build-info.json
+          [ -f "$info" ] || { echo "error: $info missing"; exit 1; }
+          versionCode="$(jq -r '.versionCode' "$info")"
+          versionName="$(jq -r '.versionName' "$info")"
+          buildStamp="$(jq -r '.buildStamp' "$info")"
+          sha="$(sha256sum "$apk" | cut -d' ' -f1)"
+          size="$(stat -c%s "$apk")"
+          published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${VX_TAG}/VXClient-universal.apk"
+
+          cat > out/launcher.json <<EOF
+          {
+            "schema": 1,
+            "app": "com.venomxtreme.valvesource",
+            "channel": "stable",
+            "versionCode": ${versionCode},
+            "versionName": "${versionName}",
+            "buildStamp": ${buildStamp},
+            "minimumVersionCode": 0,
+            "mandatory": true,
+            "published": "${published}",
+            "sizeBytes": ${size},
+            "sha256": "${sha}",
+            "apkUrl": "${apk_url}",
+            "notes": [
+              "VX Client ${versionName} (build ${versionCode})",
+              "Signed engine and launcher from ${SRC_REPO}@${SRC_SHA}"
+            ]
+          }
+          EOF
+          jq . out/launcher.json >/dev/null
+
+          gh release create "$VX_TAG" "$apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "VX Client ${VX_TAG#vx-}" \
+            --notes "Public update channel: VX Client ${versionName} (build ${versionCode})" \
+            --latest
+
+          if ! gh release view launcher-channel --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create launcher-channel \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "VX Client update channel" \
+              --notes "Rolling manifest read by installed VX Client builds." \
+              --latest=false
+          fi
+          gh release upload launcher-channel out/launcher.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+          echo "Published $VX_TAG and launcher-channel manifest (versionCode=$versionCode)"
