@@ -402,5 +402,7 @@ jobs:
           block = begin + "\n" + manifest + "\n" + end
           pathlib.Path("out/release-body.txt").write_text((body + "\n\n" + block + "\n").lstrip(), encoding="utf-8")
           PY
-          gh release edit latest --repo "$GITHUB_REPOSITORY" --notes-file out/release-body.txt --latest
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/latest" --jq '.id')"
+          jq -n --rawfile body out/release-body.txt '{body: $body, prerelease: false, draft: false, make_latest: "true"}' > out/release-edit.json
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/${release_id}" --input out/release-edit.json >/dev/null
           echo "Published CS:S Android build ${versionCode} to latest"
