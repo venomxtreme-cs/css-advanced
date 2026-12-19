@@ -238,6 +238,20 @@ jobs:
           git clone --depth 1 \
             https://github.com/venomxtreme-cs/sa-android-launcher.git launcher
 
+      # Test builds must not nag the installed client to update from the
+      # public channel.  Clearing the manifest URL makes the launcher's
+      # UpdateManager report CURRENT with "Update channel is not configured".
+      - name: Disable update prompt for test build
+        run: |
+          set -euo pipefail
+          f=launcher/app/src/main/res/values/updates.xml
+          sed -i -E 's|(<string name="update_manifest_url"[^>]*>)[^<]*(</string>)|\1\2|' "$f"
+          grep -q '<string name="update_manifest_url"[^>]*></string>' "$f" || {
+            echo "error: could not disable update prompt"
+            grep -n 'update_manifest_url' "$f"
+            exit 1
+          }
+
       # The launcher repository still ships an older extras_dir.vpk.  Its touch
       # textures (buymenu, drop, slot1..5, ...) do not match the button list in
       # client/touch.cpp, so every touch button logged
@@ -339,70 +353,29 @@ jobs:
           "$BT/apksigner" verify --print-certs out/VXClient-universal.apk
           echo "Packaged ABIs:"
           unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
-      - name: Publish latest release
+      # Test APKs live in the private source-engine-advanced releases only.
+      # Never upload an Actions artifact and never publish from this public
+      # repository; its latest release is what the update gate reads.
+      - name: Publish signed APK (private releases only)
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           apk=out/VXClient-universal.apk
-          info=launcher/app/build/outputs/build-info.json
-          [ -f "$info" ] || { echo "error: $info missing"; exit 1; }
-          versionCode="$(jq -r '.versionCode' "$info")"
-          versionName="$(jq -r '.versionName' "$info")"
-          buildStamp="$(jq -r '.buildStamp' "$info")"
-          sha="$(sha256sum "$apk" | cut -d' ' -f1)"
-          size="$(stat -c%s "$apk")"
-          published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/VXClient-universal.apk"
-
-          cat > out/launcher.json <<EOF
-          {
-            "schema": 1,
-            "app": "com.venomxtreme.valvesource",
-            "channel": "stable",
-            "versionCode": ${versionCode},
-            "versionName": "${versionName}",
-            "buildStamp": ${buildStamp},
-            "minimumVersionCode": 0,
-            "mandatory": true,
-            "published": "${published}",
-            "sizeBytes": ${size},
-            "sha256": "${sha}",
-            "apkUrl": "${apk_url}",
-            "notes": [
-              "Build ${versionCode}",
-              "Counter-Strike: Source on Android",
-              "Offline local listen server with bots",
-              "Online PC protocol-24 no-Steam servers",
-              "Steam Auth live tickets and profile support",
-              "Signed release verification on launch"
-            ]
-          }
-          EOF
-          jq . out/launcher.json >/dev/null
-
-          if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create latest \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "CS:S Android + Steam Auth" \
-              --notes "## What's New" \
-              --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
-          fi
-
-          gh release upload latest "$apk" --repo "$GITHUB_REPOSITORY" --clobber
-          gh release view latest --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > out/release-body.txt
-          python3 - <<'PY'
-          import pathlib, re
-          body = pathlib.Path("out/release-body.txt").read_text(encoding="utf-8")
-          manifest = pathlib.Path("out/launcher.json").read_text(encoding="utf-8").strip()
-          begin = "<!--VX_LAUNCHER_MANIFEST_BEGIN"
-          end = "VX_LAUNCHER_MANIFEST_END-->"
-          body = re.sub(re.escape(begin) + r".*?" + re.escape(end), "", body, flags=re.S).rstrip()
-          block = begin + "\n" + manifest + "\n" + end
-          pathlib.Path("out/release-body.txt").write_text((body + "\n\n" + block + "\n").lstrip(), encoding="utf-8")
-          PY
-          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/latest" --jq '.id')"
-          jq -n --rawfile body out/release-body.txt '{body: $body, prerelease: false, draft: false, make_latest: "true"}' > out/release-edit.json
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/${release_id}" --input out/release-edit.json >/dev/null
-          echo "Published CS:S Android build ${versionCode} to latest"
+          [ -f "$apk" ] || { echo "error: $apk missing"; exit 1; }
+          tags="$(gh release list --repo venomxtreme-cs/source-engine-advanced --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
+          max=0
+          for t in $tags; do
+            n="${t#vx-}"
+            case "$n" in ''|*[!0-9]*) continue ;; esac
+            [ "$n" -gt "$max" ] && max="$n"
+          done
+          next=$((max + 1))
+          tag="vx-${next}"
+          echo "Publishing $tag to private source-engine-advanced"
+          gh release create "$tag" "$apk" \
+            --repo venomxtreme-cs/source-engine-advanced \
+            --target master \
+            --title "VX Client ${next} (test)" \
+            --notes "Test build from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID)" \
+            --latest
