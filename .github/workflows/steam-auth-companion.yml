@@ -80,24 +80,7 @@ jobs:
           "$BT/apksigner" verify --print-certs out/SteamAuthCompanion.apk
           unzip -l out/SteamAuthCompanion.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
 
-      - name: Publish to private release
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        run: |
-          set -euo pipefail
-          latest="$(gh api --paginate repos/venomxtreme-cs/source-engine-advanced/releases --jq '.[].tag_name' 2>/dev/null | grep '^steam-auth-' | sed 's/^steam-auth-//' | sort -n | tail -1 || true)"
-          case "$latest" in ''|*[!0-9]*) latest=17 ;; esac
-          next=$((latest + 1))
-          tag="steam-auth-$next"
-          echo "STEAM_TAG=$tag" >> "$GITHUB_ENV"
-          echo "Publishing $tag to the private repository"
-          gh release create "$tag" out/SteamAuthCompanion.apk \
-            --repo venomxtreme-cs/source-engine-advanced \
-            --title "Steam Auth $next" \
-            --notes "On-device Steam login companion. Built from $SRC_REPO@$SRC_SHA" \
-            --latest
-
-      - name: Publish public update channel
+      - name: Publish latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -110,7 +93,7 @@ jobs:
           sha="$(sha256sum "$apk" | cut -d' ' -f1)"
           size="$(stat -c%s "$apk")"
           published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${STEAM_TAG}/SteamAuthCompanion.apk"
+          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/SteamAuthCompanion.apk"
 
           cat > out/steam-auth.json <<EOF
           {
@@ -128,26 +111,26 @@ jobs:
             "apkUrl": "${apk_url}",
             "notes": [
               "Steam Auth ${versionName} (build ${versionCode})",
-              "Signed companion from ${SRC_REPO}@${SRC_SHA}"
+              "On-device Steam sign-in with Steam Guard and encrypted session",
+              "Live Steam profile header with avatar and online status",
+              "Forced-update gate with verified APK download and system installer",
+              "Signed companion from ${SRC_REPO}@${SRC_SHA:0:8}"
             ]
           }
           EOF
           jq . out/steam-auth.json >/dev/null
 
-          gh release create "$STEAM_TAG" "$apk" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Steam Auth ${STEAM_TAG#steam-auth-}" \
-            --notes "Public update channel: Steam Auth ${versionName} (build ${versionCode})" \
-            --latest
-
-          if ! gh release view steam-auth-channel --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create steam-auth-channel \
+          if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create latest \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Steam Auth update channel" \
-              --notes "Rolling manifest read by installed Steam Auth builds." \
-              --latest=false
+              --target "$GITHUB_SHA" \
+              --title "CS:S Android + Steam Auth - Latest Release" \
+              --notes "Combined latest release for CS:S Android (VX Client) and Steam Auth companion. Download both APKs and the update manifests here." \
+              --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release upload steam-auth-channel out/steam-auth.json \
+
+          gh release upload latest "$apk" out/steam-auth.json \
             --repo "$GITHUB_REPOSITORY" \
             --clobber
-          echo "Published $STEAM_TAG and steam-auth-channel manifest (versionCode=$versionCode)"
+          gh release edit latest --repo "$GITHUB_REPOSITORY" --latest
+          echo "Published Steam Auth ${versionName} (build ${versionCode}) + steam-auth.json to latest"
