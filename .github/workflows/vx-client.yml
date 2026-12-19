@@ -385,8 +385,8 @@ jobs:
             gh release create latest \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "CS:S Android + Steam Auth - Latest Release" \
-              --notes "CS:S Android + Steam Auth - Latest Release" \
+              --title "CS:S Android + Steam Auth" \
+              --notes "## What's New" \
               --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
 
