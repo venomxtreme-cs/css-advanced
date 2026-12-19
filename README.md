@@ -24,7 +24,7 @@
 
 Two Android apps for Counter-Strike: Source, published together in one release:
 
-- **CS:S Android (VX Client)** — the game on Android with the VX launcher and
+- **CS:S Android** — the game on Android with the VX launcher and
   native engine.
 - **Steam Auth Companion** — on-device Steam sign-in that gives the game a live
   CS:S session ticket and your real Steam profile.
@@ -37,7 +37,7 @@ Two Android apps for Counter-Strike: Source, published together in one release:
 
 | App | Package | APK |
 | --- | --- | --- |
-| **CS:S Android (VX Client)** | `com.venomxtreme.valvesource` | [`VXClient-universal.apk`](https://github.com/venomxtreme-cs/css-advanced/releases/download/latest/VXClient-universal.apk) |
+| **CS:S Android** | `com.venomxtreme.valvesource` | [`VXClient-universal.apk`](https://github.com/venomxtreme-cs/css-advanced/releases/download/latest/VXClient-universal.apk) |
 | **Steam Auth Companion** | `com.venomxtreme.steamauth` | [`SteamAuthCompanion.apk`](https://github.com/venomxtreme-cs/css-advanced/releases/download/latest/SteamAuthCompanion.apk) |
 
 Both APKs are signed and built for Android 8.0+. Open the
@@ -46,7 +46,7 @@ to download both apps.
 
 ## Game support and features
 
-### CS:S Android — VX Client
+### CS:S Android — CS:S Android
 
 - **Counter-Strike: Source on Android** — engine and launcher in one universal
   APK.
@@ -90,7 +90,7 @@ to download both apps.
    ```
 
 4. Join a server. The game receives a fresh ticket and your real Steam profile.
-   If the companion is not running, VX Client falls back to the no-Steam
+   If the companion is not running, CS:S Android falls back to the no-Steam
    identity automatically.
 
 ---
@@ -113,7 +113,7 @@ to download both apps.
 
 ### 2. Prepare Counter-Strike: Source game files
 
-VX Client runs the engine; it does not include Valve's game assets. Use game
+CS:S Android runs the engine; it does not include Valve's game assets. Use game
 files from your own legally owned copy of Counter-Strike: Source.
 
 1. Copy the game data to your phone so the folder contains `cstrike/` with
@@ -132,10 +132,10 @@ files from your own legally owned copy of Counter-Strike: Source.
        ...
    ```
 
-3. Allow storage permission when VX Client asks. Without it the launcher
+3. Allow storage permission when CS:S Android asks. Without it the launcher
    cannot read the game files.
 
-### 3. First launch — CS:S Android (VX Client)
+### 3. First launch — CS:S Android
 
 1. Open **CS:S Android** while online so it can verify its release.
 2. Check **GAME DIRECTORY**:
@@ -152,7 +152,7 @@ files from your own legally owned copy of Counter-Strike: Source.
    map controls.
 7. Online: join a PC protocol-24 no-Steam server.
 8. Optional custom no-Steam identity: put a SteamID64 or `STEAM_0:0:...` on the
-   first line of `/sdcard/srceng/custom_steamid.txt`. VX Client writes it into
+   first line of `/sdcard/srceng/custom_steamid.txt`. CS:S Android writes it into
    `cstrike/autoexec.cfg` on launch.
 
 ### 4. First launch — Steam Auth Companion
@@ -171,7 +171,7 @@ files from your own legally owned copy of Counter-Strike: Source.
    clan tag and SteamID.
 6. Keep the foreground notification running. Enable the boot option if you
    want the companion to resume automatically after a reboot.
-7. In VX Client, start the game, open the console and run:
+7. In CS:S Android, start the game, open the console and run:
 
    ```text
    vx_auth_mode live
