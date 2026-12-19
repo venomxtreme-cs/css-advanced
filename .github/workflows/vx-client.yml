@@ -290,7 +290,7 @@ jobs:
           for abi in arm64-v8a armeabi-v7a; do
             for lib in libengine.so libtier0.so libvstdlib.so; do
               [ -f "launcher/app/src/main/jniLibs/$abi/$lib" ] || {
-                echo "error: $abi/$lib is missing â€” not from this repo's engine build"
+                echo "error: $abi/$lib is missing ├óΓé¼ΓÇ¥ not from this repo's engine build"
                 exit 1
               }
             done
@@ -300,7 +300,7 @@ jobs:
               echo "warning: $abi/libclient.so not produced by this build"
           done
           [ -f launcher/app/src/main/jniLibs/arm64-v8a/libserver.so ] || {
-            echo "error: arm64-v8a/libserver.so missing â€” not from this repo's engine build"
+            echo "error: arm64-v8a/libserver.so missing ├óΓé¼ΓÇ¥ not from this repo's engine build"
             exit 1
           }
           [ -f launcher/app/src/main/jniLibs/armeabi-v7a/libserver.so ] || \
@@ -337,24 +337,7 @@ jobs:
           echo "Packaged ABIs:"
           unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
 
-      - name: Publish to private release
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        run: |
-          set -euo pipefail
-          latest="$(gh api --paginate repos/venomxtreme-cs/source-engine-advanced/releases --jq '.[].tag_name' 2>/dev/null | grep '^vx-' | sed 's/^vx-//' | sort -n | tail -1 || true)"
-          case "$latest" in ''|*[!0-9]*) latest=91 ;; esac
-          next=$((latest + 1))
-          tag="vx-$next"
-          echo "VX_TAG=$tag" >> "$GITHUB_ENV"
-          echo "Publishing $tag to the private repository"
-          gh release create "$tag" out/VXClient-universal.apk \
-            --repo venomxtreme-cs/source-engine-advanced \
-            --title "VX Client ${tag#vx-}" \
-            --notes "Built from $SRC_REPO@$SRC_SHA" \
-            --latest
-
-      - name: Publish public update channel
+      - name: Publish latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -368,7 +351,7 @@ jobs:
           sha="$(sha256sum "$apk" | cut -d' ' -f1)"
           size="$(stat -c%s "$apk")"
           published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${VX_TAG}/VXClient-universal.apk"
+          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/VXClient-universal.apk"
 
           cat > out/launcher.json <<EOF
           {
@@ -386,26 +369,25 @@ jobs:
             "apkUrl": "${apk_url}",
             "notes": [
               "VX Client ${versionName} (build ${versionCode})",
-              "Signed engine and launcher from ${SRC_REPO}@${SRC_SHA}"
+              "Tap-to-check System Update card with live status chip",
+              "Redesigned update gate with What's New and Release Info",
+              "Signed engine and launcher from ${SRC_REPO}@${SRC_SHA:0:8}"
             ]
           }
           EOF
           jq . out/launcher.json >/dev/null
 
-          gh release create "$VX_TAG" "$apk" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "VX Client ${VX_TAG#vx-}" \
-            --notes "Public update channel: VX Client ${versionName} (build ${versionCode})" \
-            --latest
-
-          if ! gh release view launcher-channel --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create launcher-channel \
+          if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create latest \
               --repo "$GITHUB_REPOSITORY" \
-              --title "VX Client update channel" \
-              --notes "Rolling manifest read by installed VX Client builds." \
-              --latest=false
+              --target "$GITHUB_SHA" \
+              --title "CS:S Android + Steam Auth - Latest Release" \
+              --notes "Combined latest release for CS:S Android (VX Client) and Steam Auth companion. Download both APKs and the update manifests here." \
+              --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release upload launcher-channel out/launcher.json \
+
+          gh release upload latest "$apk" out/launcher.json \
             --repo "$GITHUB_REPOSITORY" \
             --clobber
-          echo "Published $VX_TAG and launcher-channel manifest (versionCode=$versionCode)"
+          gh release edit latest --repo "$GITHUB_REPOSITORY" --latest
+          echo "Published VX Client ${versionName} (build ${versionCode}) + launcher.json to latest"
