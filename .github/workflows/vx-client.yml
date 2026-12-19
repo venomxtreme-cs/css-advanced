@@ -185,10 +185,13 @@ jobs:
   # The uploaded artifact contains exactly one file: the signed APK.
   # ---------------------------------------------------------------------------
   apk:
-    name: apk (VX Client, signed)
+    name: apk (CS:S Android, signed)
     needs: [engine-arm64, engine-armv7]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    concurrency:
+      group: css-advanced-release-write
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -290,7 +293,7 @@ jobs:
           for abi in arm64-v8a armeabi-v7a; do
             for lib in libengine.so libtier0.so libvstdlib.so; do
               [ -f "launcher/app/src/main/jniLibs/$abi/$lib" ] || {
-                echo "error: $abi/$lib is missing ├óΓé¼ΓÇ¥ not from this repo's engine build"
+                echo "error: $abi/$lib is missing Γö£├│╬ô├⌐┬╝╬ô├ç┬Ñ not from this repo's engine build"
                 exit 1
               }
             done
@@ -300,7 +303,7 @@ jobs:
               echo "warning: $abi/libclient.so not produced by this build"
           done
           [ -f launcher/app/src/main/jniLibs/arm64-v8a/libserver.so ] || {
-            echo "error: arm64-v8a/libserver.so missing ├óΓé¼ΓÇ¥ not from this repo's engine build"
+            echo "error: arm64-v8a/libserver.so missing Γö£├│╬ô├⌐┬╝╬ô├ç┬Ñ not from this repo's engine build"
             exit 1
           }
           [ -f launcher/app/src/main/jniLibs/armeabi-v7a/libserver.so ] || \
@@ -336,7 +339,6 @@ jobs:
           "$BT/apksigner" verify --print-certs out/VXClient-universal.apk
           echo "Packaged ABIs:"
           unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
-
       - name: Publish latest release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -368,11 +370,12 @@ jobs:
             "sha256": "${sha}",
             "apkUrl": "${apk_url}",
             "notes": [
+              "Build ${versionCode}",
               "Counter-Strike: Source on Android",
               "Offline local listen server with bots",
               "Online PC protocol-24 no-Steam servers",
               "Steam Auth live tickets and profile support",
-              "Verified release check and signed update delivery"
+              "Signed release verification on launch"
             ]
           }
           EOF
@@ -383,12 +386,21 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "CS:S Android + Steam Auth - Latest Release" \
-              --notes "Latest release for CS:S Android (VX Client) and Steam Auth Companion." \
+              --notes "CS:S Android + Steam Auth - Latest Release" \
               --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
 
-          gh release upload latest "$apk" out/launcher.json \
-            --repo "$GITHUB_REPOSITORY" \
-            --clobber
-          gh release edit latest --repo "$GITHUB_REPOSITORY" --latest
-          echo "Published VX Client ${versionName} (build ${versionCode}) + launcher.json to latest"
+          gh release upload latest "$apk" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > out/release-body.txt
+          python3 - <<'PY'
+          import pathlib, re
+          body = pathlib.Path("out/release-body.txt").read_text(encoding="utf-8")
+          manifest = pathlib.Path("out/launcher.json").read_text(encoding="utf-8").strip()
+          begin = "<!--VX_LAUNCHER_MANIFEST_BEGIN"
+          end = "VX_LAUNCHER_MANIFEST_END-->"
+          body = re.sub(re.escape(begin) + r".*?" + re.escape(end), "", body, flags=re.S).rstrip()
+          block = begin + "\n" + manifest + "\n" + end
+          pathlib.Path("out/release-body.txt").write_text((body + "\n\n" + block + "\n").lstrip(), encoding="utf-8")
+          PY
+          gh release edit latest --repo "$GITHUB_REPOSITORY" --notes-file out/release-body.txt --latest
+          echo "Published CS:S Android build ${versionCode} to latest"
