@@ -46,7 +46,7 @@ to download both apps.
 
 ## Game support and features
 
-### CS:S Android — CS:S Android
+### CS:S Android
 
 - **Counter-Strike: Source on Android** — engine and launcher in one universal
   APK.
