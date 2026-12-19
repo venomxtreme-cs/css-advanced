@@ -110,11 +110,11 @@ jobs:
             "sha256": "${sha}",
             "apkUrl": "${apk_url}",
             "notes": [
-              "Steam Auth ${versionName} (build ${versionCode})",
-              "On-device Steam sign-in with Steam Guard and encrypted session",
-              "Live Steam profile header with avatar and online status",
-              "Forced-update gate with verified APK download and system installer",
-              "Signed companion from ${SRC_REPO}@${SRC_SHA:0:8}"
+              "Steam Auth Companion for CS:S Android",
+              "On-device Steam sign-in with Steam Guard",
+              "Live CS:S session tickets for real Steam servers",
+              "Live Steam profile: avatar, persona and clan tag",
+              "Encrypted session storage - password never saved"
             ]
           }
           EOF
@@ -125,7 +125,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "CS:S Android + Steam Auth - Latest Release" \
-              --notes "Combined latest release for CS:S Android (VX Client) and Steam Auth companion. Download both APKs and the update manifests here." \
+              --notes "Latest release for CS:S Android (VX Client) and Steam Auth Companion." \
               --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
 
