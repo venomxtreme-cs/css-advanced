@@ -368,10 +368,11 @@ jobs:
             "sha256": "${sha}",
             "apkUrl": "${apk_url}",
             "notes": [
-              "VX Client ${versionName} (build ${versionCode})",
-              "Tap-to-check System Update card with live status chip",
-              "Redesigned update gate with What's New and Release Info",
-              "Signed engine and launcher from ${SRC_REPO}@${SRC_SHA:0:8}"
+              "Counter-Strike: Source on Android",
+              "Offline local listen server with bots",
+              "Online PC protocol-24 no-Steam servers",
+              "Steam Auth live tickets and profile support",
+              "Verified release check and signed update delivery"
             ]
           }
           EOF
@@ -382,7 +383,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "CS:S Android + Steam Auth - Latest Release" \
-              --notes "Combined latest release for CS:S Android (VX Client) and Steam Auth companion. Download both APKs and the update manifests here." \
+              --notes "Latest release for CS:S Android (VX Client) and Steam Auth Companion." \
               --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
 
