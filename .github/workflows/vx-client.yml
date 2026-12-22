@@ -238,9 +238,10 @@ jobs:
           git clone --depth 1 \
             https://github.com/venomxtreme-cs/sa-android-launcher.git launcher
 
-      # Test builds must not nag the installed client to update from the
-      # public channel.  Clearing the manifest URL makes the launcher's
-      # UpdateManager report CURRENT with "Update channel is not configured".
+      # Test builds must not check, prompt, or lock for an update from the
+      # public channel, online or offline.  Clearing the manifest URL makes
+      # the launcher's UpdateManager/UpdateGate report CURRENT, hide the update
+      # row, and skip the gate entirely.
       - name: Disable update prompt for test build
         run: |
           set -euo pipefail
