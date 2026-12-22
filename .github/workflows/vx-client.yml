@@ -252,6 +252,18 @@ jobs:
             exit 1
           }
 
+      # Android 9+ blocks cleartext HTTP for targetSdk 28+.  The 7Launcher
+      # monitoring list is HTTP-only, so allow cleartext for the server-list
+      # sources; all other endpoints stay HTTPS.
+      - name: Allow cleartext HTTP for server list
+        run: |
+          set -euo pipefail
+          f=launcher/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android:usesCleartextTraffic' "$f"; then
+            sed -i -E 's|<application|<application android:usesCleartextTraffic="true"|' "$f"
+          fi
+          grep -q 'android:usesCleartextTraffic="true"' "$f"
+
       # The launcher repository still ships an older extras_dir.vpk.  Its touch
       # textures (buymenu, drop, slot1..5, ...) do not match the button list in
       # client/touch.cpp, so every touch button logged
