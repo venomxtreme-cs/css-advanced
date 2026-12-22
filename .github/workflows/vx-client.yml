@@ -238,10 +238,19 @@ jobs:
           git clone --depth 1 \
             https://github.com/venomxtreme-cs/sa-android-launcher.git launcher
 
-      # Keep the public update manifest URL compiled in: the release gate
-      # compares this build against the public channel and reports CURRENT
-      # while it is the newest build.  Clearing it here would leave every APK
-      # published from this flow unable to see the next update.
+      # Test builds must not nag the installed client to update from the
+      # public channel.  Clearing the manifest URL makes the launcher's
+      # UpdateManager report CURRENT with "Update channel is not configured".
+      - name: Disable update prompt for test build
+        run: |
+          set -euo pipefail
+          f=launcher/app/src/main/res/values/updates.xml
+          sed -i -E 's|(<string name="update_manifest_url"[^>]*>)[^<]*(</string>)|\1\2|' "$f"
+          grep -q '<string name="update_manifest_url"[^>]*></string>' "$f" || {
+            echo "error: could not disable update prompt"
+            grep -n 'update_manifest_url' "$f"
+            exit 1
+          }
 
       # The launcher repository still ships an older extras_dir.vpk.  Its touch
       # textures (buymenu, drop, slot1..5, ...) do not match the button list in
