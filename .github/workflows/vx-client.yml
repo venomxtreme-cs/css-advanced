@@ -373,6 +373,5 @@ jobs:
             --repo venomxtreme-cs/source-engine-advanced \
             --target master \
             --title "VX Client ${next} (test)" \
-            --notes "Test build from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID)
-build: ${info}" \
+            --notes "Test build from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID) build: ${info}" \
             --latest
