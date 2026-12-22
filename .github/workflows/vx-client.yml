@@ -238,19 +238,10 @@ jobs:
           git clone --depth 1 \
             https://github.com/venomxtreme-cs/sa-android-launcher.git launcher
 
-      # Test builds must not nag the installed client to update from the
-      # public channel.  Clearing the manifest URL makes the launcher's
-      # UpdateManager report CURRENT with "Update channel is not configured".
-      - name: Disable update prompt for test build
-        run: |
-          set -euo pipefail
-          f=launcher/app/src/main/res/values/updates.xml
-          sed -i -E 's|(<string name="update_manifest_url"[^>]*>)[^<]*(</string>)|\1\2|' "$f"
-          grep -q '<string name="update_manifest_url"[^>]*></string>' "$f" || {
-            echo "error: could not disable update prompt"
-            grep -n 'update_manifest_url' "$f"
-            exit 1
-          }
+      # Keep the public update manifest URL compiled in: the release gate
+      # compares this build against the public channel and reports CURRENT
+      # while it is the newest build.  Clearing it here would leave every APK
+      # published from this flow unable to see the next update.
 
       # The launcher repository still ships an older extras_dir.vpk.  Its touch
       # textures (buymenu, drop, slot1..5, ...) do not match the button list in
@@ -363,6 +354,10 @@ jobs:
           set -euo pipefail
           apk=out/VXClient-universal.apk
           [ -f "$apk" ] || { echo "error: $apk missing"; exit 1; }
+          bi=launcher/app/build/outputs/build-info.json
+          [ -f "$bi" ] || { echo "error: $bi missing"; exit 1; }
+          cp -f "$bi" out/build-info.json
+          echo "Build info: $(tr -d '\n' < out/build-info.json)"
           tags="$(gh release list --repo venomxtreme-cs/source-engine-advanced --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
           max=0
           for t in $tags; do
@@ -373,9 +368,11 @@ jobs:
           next=$((max + 1))
           tag="vx-${next}"
           echo "Publishing $tag to private source-engine-advanced"
-          gh release create "$tag" "$apk" \
+          info="$(tr -d '\n' < out/build-info.json)"
+          gh release create "$tag" "$apk" out/build-info.json \
             --repo venomxtreme-cs/source-engine-advanced \
             --target master \
             --title "VX Client ${next} (test)" \
-            --notes "Test build from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID)" \
+            --notes "Test build from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID)
+build: ${info}" \
             --latest
