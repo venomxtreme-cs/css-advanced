@@ -392,11 +392,11 @@ jobs:
               sha256: $sha256,
               apkUrl: $apkUrl,
               notes: [
-                "Build 1402 (1.09)",
+                "Build \($versionCode) (\($versionName))",
                 "Live Steam ticket prefetched before the server challenge (fixes Bad challenge on second server)",
                 "Steam server tab shown first and only while Steam Auth is connected",
                 "Steam Auth activity log scroll fixed",
-                "Up-to-date installs play offline with Wi-Fi off; no UPDATE REQUIRED when offline"
+                "Public update channel active; up-to-date installs play offline with Wi-Fi off and no UPDATE REQUIRED when offline"
               ]
             }' > out/vx-launcher.json
           jq . out/vx-launcher.json >/dev/null

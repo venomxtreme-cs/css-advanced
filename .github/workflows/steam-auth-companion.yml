@@ -121,9 +121,12 @@ jobs:
             "apkUrl": "${apk_url}",
             "notes": [
               "Build ${versionCode}",
+              "Public update channel active; online launches check the published manifest and show UPDATE REQUIRED when a newer build exists",
+              "Offline launches are always allowed; no UPDATE REQUIRED lock without a network",
               "On-device Steam sign-in with Steam Guard",
               "Live CS:S session tickets for real Steam servers",
               "Live Steam profile: avatar, persona and clan tag",
+              "Steam Auth activity log scroll fixed",
               "Encrypted session storage - password never saved"
             ]
           }
