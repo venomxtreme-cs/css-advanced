@@ -1,7 +1,8 @@
 # Build VX Client (tester)
 # Tester-only workflow: builds engine + MetaMod/SourceMod for both ABIs and
-# uploads a signed tester APK as a workflow artifact.  It never publishes to
-# any release and never touches the public update channel.
+# publishes the signed tester APK to the PRIVATE source-engine-advanced
+# releases only.  It never uploads a public Actions artifact and never
+# touches the public update channel.
 name: Build VX Client (Tester)
 
 on:
@@ -561,13 +562,29 @@ jobs:
           unzip -l out/VXClient-tester.apk | grep -E 'assets/addons\.zip' || true
           sha256sum out/VXClient-tester.apk
 
-      # Tester APK only: Actions artifact, never a release, never the public
-      # css-advanced latest channel.
-      - name: Upload tester APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: VXClient-tester-${{ github.run_number }}
-          path: |
-            out/VXClient-tester.apk
-            out/build-info.json
-          if-no-files-found: error
+      # Test APKs live in the private source-engine-advanced releases only.
+      # Never upload an Actions artifact and never publish from the public
+      # repository; its latest release is what the update gate reads.
+      - name: Publish signed APK to private release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          apk=out/VXClient-tester.apk
+          [ -f "$apk" ] || { echo "error: $apk missing"; exit 1; }
+          tags="$(gh release list --repo venomxtreme-cs/source-engine-advanced --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
+          max=0
+          for t in $tags; do
+            n="${t#vx-}"
+            case "$n" in ''|*[!0-9]*) continue ;; esac
+            [ "$n" -gt "$max" ] && max="$n"
+          done
+          next=$((max + 1))
+          tag="vx-${next}"
+          echo "Publishing $tag to private source-engine-advanced"
+          gh release create "$tag" "$apk" out/build-info.json \
+            --repo venomxtreme-cs/source-engine-advanced \
+            --target master \
+            --title "VX Client ${next} (test, SourceMod+MetaMod)" \
+            --notes "Tester build (both ABIs, SourceMod+MetaMod offline gate) from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID)" \
+            --latest
