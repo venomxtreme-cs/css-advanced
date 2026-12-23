@@ -57,24 +57,6 @@ jobs:
       - name: Install .NET Android workload
         run: dotnet workload install android
 
-      # Test builds must not check, prompt, or lock for an update from the
-      # public channel, online or offline.  An empty manifest URL makes the
-      # gate skip itself and report the installed build as current.
-      - name: Disable update prompt for test build
-        run: |
-          set -euo pipefail
-          f=companion/UpdateGate.cs
-          python3 - <<'PY'
-          import re
-          p = "companion/UpdateGate.cs"
-          s = open(p, encoding="utf-8").read()
-          s2, n = re.subn(r'(public const string ManifestUrl\s*=\s*)"[^"]*"', r'\1""', s)
-          if n != 1:
-              raise SystemExit("could not disable companion update gate")
-          open(p, "w", encoding="utf-8").write(s2)
-          PY
-          grep -n 'ManifestUrl' "$f" | head -3
-
       - name: Publish companion
         run: |
           dotnet publish companion/SteamAuthCompanion.csproj \
