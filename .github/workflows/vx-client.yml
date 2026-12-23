@@ -238,21 +238,6 @@ jobs:
           git clone --depth 1 \
             https://github.com/venomxtreme-cs/sa-android-launcher.git launcher
 
-      # Test builds must not check, prompt, or lock for an update from the
-      # public channel, online or offline.  Clearing the manifest URL makes
-      # the launcher's UpdateManager/UpdateGate report CURRENT, hide the update
-      # row, and skip the gate entirely.
-      - name: Disable update prompt for test build
-        run: |
-          set -euo pipefail
-          f=launcher/app/src/main/res/values/updates.xml
-          sed -i -E 's|(<string name="update_manifest_url"[^>]*>)[^<]*(</string>)|\1\2|' "$f"
-          grep -q '<string name="update_manifest_url"[^>]*></string>' "$f" || {
-            echo "error: could not disable update prompt"
-            grep -n 'update_manifest_url' "$f"
-            exit 1
-          }
-
       # Android 9+ blocks cleartext HTTP for targetSdk 28+.  The 7Launcher
       # monitoring list is HTTP-only, so allow cleartext for the server-list
       # sources; all other endpoints stay HTTPS.
@@ -366,12 +351,13 @@ jobs:
           "$BT/apksigner" verify --print-certs out/VXClient-universal.apk
           echo "Packaged ABIs:"
           unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
-      # Test APKs live in the private source-engine-advanced releases only.
-      # Never upload an Actions artifact and never publish from this public
-      # repository; its latest release is what the update gate reads.
-      - name: Publish signed APK (private releases only)
+      # Public update build: upload the signed APK to this repository's
+      # "latest" release and refresh the launcher manifest block in the body.
+      # The app's update channel reads /releases/tags/latest, so the manifest
+      # carries the same versionCode/versionName/buildStamp as this APK.
+      - name: Publish signed APK to public latest
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           apk=out/VXClient-universal.apk
@@ -380,20 +366,63 @@ jobs:
           [ -f "$bi" ] || { echo "error: $bi missing"; exit 1; }
           cp -f "$bi" out/build-info.json
           echo "Build info: $(tr -d '\n' < out/build-info.json)"
-          tags="$(gh release list --repo venomxtreme-cs/source-engine-advanced --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
-          max=0
-          for t in $tags; do
-            n="${t#vx-}"
-            case "$n" in ''|*[!0-9]*) continue ;; esac
-            [ "$n" -gt "$max" ] && max="$n"
-          done
-          next=$((max + 1))
-          tag="vx-${next}"
-          echo "Publishing $tag to private source-engine-advanced"
-          info="$(tr -d '\n' < out/build-info.json)"
-          gh release create "$tag" "$apk" out/build-info.json \
-            --repo venomxtreme-cs/source-engine-advanced \
-            --target master \
-            --title "VX Client ${next} (test)" \
-            --notes "Test build from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID) build: ${info}" \
-            --latest
+          sha="$(sha256sum "$apk" | cut -d' ' -f1)"
+          size="$(stat -c%s "$apk")"
+          published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/VXClient-universal.apk"
+          jq -n \
+            --argjson versionCode "$(jq -r '.versionCode' out/build-info.json)" \
+            --arg versionName "$(jq -r '.versionName' out/build-info.json)" \
+            --argjson buildStamp "$(jq -r '.buildStamp' out/build-info.json)" \
+            --arg published "$published" \
+            --argjson sizeBytes "$size" \
+            --arg sha256 "$sha" \
+            --arg apkUrl "$apk_url" \
+            '{
+              schema: 1,
+              app: "com.venomxtreme.valvesource",
+              channel: "stable",
+              versionCode: $versionCode,
+              versionName: $versionName,
+              buildStamp: $buildStamp,
+              minimumVersionCode: 0,
+              mandatory: true,
+              published: $published,
+              sizeBytes: $sizeBytes,
+              sha256: $sha256,
+              apkUrl: $apkUrl,
+              notes: [
+                "Build 1402 (1.09)",
+                "Live Steam ticket prefetched before the server challenge (fixes Bad challenge on second server)",
+                "Steam server tab shown first and only while Steam Auth is connected",
+                "Steam Auth activity log scroll fixed",
+                "Up-to-date installs play offline with Wi-Fi off; no UPDATE REQUIRED when offline"
+              ]
+            }' > out/vx-launcher.json
+          jq . out/vx-launcher.json >/dev/null
+
+          if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create latest \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "CS:S Android + Steam Auth" \
+              --notes "## What's New" \
+              --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
+          fi
+
+          gh release upload latest "$apk" out/build-info.json --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > out/release-body.txt
+          python3 - <<'PY'
+          import pathlib, re
+          body = pathlib.Path("out/release-body.txt").read_text(encoding="utf-8")
+          manifest = pathlib.Path("out/vx-launcher.json").read_text(encoding="utf-8").strip()
+          begin = "<!--VX_LAUNCHER_MANIFEST_BEGIN"
+          end = "VX_LAUNCHER_MANIFEST_END-->"
+          body = re.sub(re.escape(begin) + r".*?" + re.escape(end), "", body, flags=re.S).rstrip()
+          block = begin + "\n" + manifest + "\n" + end
+          pathlib.Path("out/release-body.txt").write_text((body + "\n\n" + block + "\n").lstrip(), encoding="utf-8")
+          PY
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/latest" --jq '.id')"
+          jq -n --rawfile body out/release-body.txt '{body: $body, prerelease: false, draft: false, make_latest: "true"}' > out/release-edit.json
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/${release_id}" --input out/release-edit.json >/dev/null
+          echo "Published public VX build ${published} sha256=${sha} size=${size}"
