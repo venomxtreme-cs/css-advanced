@@ -329,7 +329,17 @@ jobs:
         working-directory: launcher
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          # Maven Central rate-limits shared runner IPs with HTTP 429; retry
+          # the Gradle build with backoff instead of failing the release.
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew --no-daemon assembleRelease; then
+              exit 0
+            fi
+            echo "Gradle attempt ${attempt} failed; retrying in $((attempt * 20))s"
+            sleep $((attempt * 20))
+          done
+          echo "Gradle build failed after 5 attempts"
+          exit 1
 
       - name: Sign APK
         run: |
