@@ -1,4 +1,4 @@
-# Build VX Client (tester)
+﻿# Build VX Client (tester)
 # Tester-only workflow: builds engine + MetaMod/SourceMod for both ABIs and
 # publishes the signed tester APK to the PRIVATE source-engine-advanced
 # releases only.  It never uploads a public Actions artifact and never
@@ -581,10 +581,22 @@ jobs:
           done
           next=$((max + 1))
           tag="vx-${next}"
+          vcode="$(jq -r '.versionCode' out/build-info.json)"
+          vname="$(jq -r '.versionName' out/build-info.json)"
+          notes="$(printf '%s\n' \
+            "**What's new in build ${vcode} (${vname})**" \
+            "" \
+            "- Removed the ghost duplicate footer and stale \"No internet games responded to the query.\" line left by the hidden Steam page (vx-13)." \
+            "- Merged duplicate server-browser rows by normalized server name across hosts; favorites, history and LAN stay separate (vx-12)." \
+            "- Double-tap a server row to connect (vx-11)." \
+            "- RevEmu 96.03 ticket fix: live job key uses the server's 31-bit SteamID (vx-10)." \
+            "- Both ABIs included (arm64-v8a + armeabi-v7a), source engine + MetaMod/SourceMod, offline-only mods." \
+            "" \
+            "Tester build from ${SRC_REPO}@${SRC_SHA} (workflow run ${GITHUB_RUN_ID}).")"
           echo "Publishing $tag to private source-engine-advanced"
           gh release create "$tag" "$apk" out/build-info.json \
             --repo venomxtreme-cs/source-engine-advanced \
             --target master \
-            --title "VX Client ${next} (test, SourceMod+MetaMod)" \
-            --notes "Tester build (both ABIs, SourceMod+MetaMod offline gate) from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID)" \
+            --title "VX Client ${next} - build ${vcode} (${vname}) tester" \
+            --notes "$notes" \
             --latest
