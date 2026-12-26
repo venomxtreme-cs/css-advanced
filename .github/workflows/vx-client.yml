@@ -1,17 +1,19 @@
-﻿# Build VX Client release
-# Builds engine + MetaMod/SourceMod for both ABIs and publishes the signed
-# APK and launcher manifest to the public latest release.
-name: Build VX Client
+# Build VX Client (tester)
+# Tester-only workflow: builds engine + MetaMod/SourceMod for both ABIs and
+# publishes the signed tester APK to the PRIVATE source-engine-advanced
+# releases only.  It never uploads a public Actions artifact and never
+# touches the public update channel.
+name: Build VX Client (Tester)
 
 on:
   workflow_dispatch:
 
 concurrency:
-  group: vx-client-${{ github.workflow }}-${{ github.ref }}
+  group: vx-client-tester-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   NDK_VERSION: "27.2.12479018"
@@ -328,11 +330,12 @@ jobs:
           key: mods-libs-${{ github.run_id }}-armeabi-v7a
 
   # ---------------------------------------------------------------------------
-  # Release APK: engine + MetaMod/SourceMod for both ABIs, offline-only mods.
-  # Publishes the signed APK and launcher manifest to the public latest release.
+  # Tester APK: engine + MetaMod/SourceMod for both ABIs, offline-only gating.
+  # The update prompt is disabled in this build and nothing is published to
+  # the public latest release.  The signed APK is a workflow artifact only.
   # ---------------------------------------------------------------------------
   apk:
-    name: apk (release, signed)
+    name: apk (tester, signed)
     needs: [engine-arm64, engine-armv7, mods-arm64, mods-armv7]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -397,12 +400,15 @@ jobs:
           git clone --depth 1 \
             https://github.com/venomxtreme-cs/sa-android-launcher.git launcher
 
-      - name: Require public update channel in launcher
+      # Test builds must not check, prompt, or lock for an update from the
+      # public channel, online or offline.
+      - name: Disable update prompt for test build
         run: |
           set -euo pipefail
           f=launcher/app/src/main/res/values/updates.xml
-          grep -q '<string name="update_manifest_url"[^>]*>https://' "$f" || {
-            echo "error: public update channel missing"
+          sed -i -E 's|(<string name="update_manifest_url"[^>]*>)[^<]*(</string>)|\1\2|' "$f"
+          grep -q '<string name="update_manifest_url"[^>]*></string>' "$f" || {
+            echo "error: could not disable update prompt"
             grep -n 'update_manifest_url' "$f"
             exit 1
           }
@@ -528,7 +534,7 @@ jobs:
           echo "Gradle build failed after 5 attempts"
           exit 1
 
-      - name: Sign release APK
+      - name: Sign tester APK
         run: |
           set -euo pipefail
           BT="$ANDROID_HOME/build-tools/34.0.0"
@@ -536,119 +542,60 @@ jobs:
           [ -n "$UNSIGNED" ] || { echo "error: Gradle did not produce an APK"; find launcher/app/build/outputs -name '*.apk'; exit 1; }
           echo "Unsigned APK: $UNSIGNED"
           mkdir -p out
-          "$BT/zipalign" -p -f 4 "$UNSIGNED" out/VXClient-universal-aligned.apk
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" out/VXClient-tester-aligned.apk
           "$BT/apksigner" sign \
             --ks port/launcher/debug.keystore \
             --ks-pass pass:android \
             --ks-key-alias androiddebugkey \
             --key-pass pass:android \
-            --out out/VXClient-universal.apk \
-            out/VXClient-universal-aligned.apk
-          rm -f out/VXClient-universal-aligned.apk
-          "$BT/apksigner" verify --print-certs out/VXClient-universal.apk
+            --out out/VXClient-tester.apk \
+            out/VXClient-tester-aligned.apk
+          rm -f out/VXClient-tester-aligned.apk
+          "$BT/apksigner" verify --print-certs out/VXClient-tester.apk
           cp -f launcher/app/build/outputs/build-info.json out/build-info.json
           echo "Build info: $(tr -d '\n' < out/build-info.json)"
           echo "Packaged ABIs:"
-          unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
+          unzip -l out/VXClient-tester.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
           echo "Packaged mod libs:"
-          unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/(libmm_server|libserver_orig|libmetamod\.2\.css|libsourcemod_mm\.x64|libsourcemod\.2\.css|libsourcemod\.logic|libsourcepawn)\.so' | awk '{print $4}' | sort
+          unzip -l out/VXClient-tester.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/(libmm_server|libserver_orig|libmetamod\.2\.css|libsourcemod_mm\.x64|libsourcemod\.2\.css|libsourcemod\.logic|libsourcepawn)\.so' | awk '{print $4}' | sort
           echo "Packaged addons asset:"
-          unzip -l out/VXClient-universal.apk | grep -E 'assets/addons\.zip' || true
-          sha256sum out/VXClient-universal.apk
+          unzip -l out/VXClient-tester.apk | grep -E 'assets/addons\.zip' || true
+          sha256sum out/VXClient-tester.apk
 
-      # Publish the signed client to the public latest channel.
-      - name: Publish signed APK to public latest
+      # Test APKs live in the private source-engine-advanced releases only.
+      # Never upload an Actions artifact and never publish from the public
+      # repository; its latest release is what the update gate reads.
+      - name: Publish signed APK to private release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -euo pipefail
-          apk=out/VXClient-universal.apk
+          apk=out/VXClient-tester.apk
           [ -f "$apk" ] || { echo "error: $apk missing"; exit 1; }
-          sha="$(sha256sum "$apk" | cut -d' ' -f1)"
-          size="$(stat -c%s "$apk")"
-          published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/VXClient-universal.apk"
+          tags="$(gh release list --repo venomxtreme-cs/source-engine-advanced --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
+          max=0
+          for t in $tags; do
+            n="${t#vx-}"
+            case "$n" in ''|*[!0-9]*) continue ;; esac
+            [ "$n" -gt "$max" ] && max="$n"
+          done
+          next=$((max + 1))
+          tag="vx-${next}"
           vcode="$(jq -r '.versionCode' out/build-info.json)"
           vname="$(jq -r '.versionName' out/build-info.json)"
-          stamp="$(jq -r '.buildStamp' out/build-info.json)"
-          jq -n \
-            --argjson versionCode "$vcode" \
-            --arg versionName "$vname" \
-            --argjson buildStamp "$stamp" \
-            --arg published "$published" \
-            --argjson sizeBytes "$size" \
-            --arg sha256 "$sha" \
-            --arg apkUrl "$apk_url" \
-            '{
-              schema: 1,
-              app: "com.venomxtreme.valvesource",
-              channel: "stable",
-              versionCode: $versionCode,
-              versionName: $versionName,
-              buildStamp: $buildStamp,
-              minimumVersionCode: 0,
-              mandatory: true,
-              published: $published,
-              sizeBytes: $sizeBytes,
-              sha256: $sha256,
-              apkUrl: $apkUrl,
-              notes: [
-                ("Build " + ($versionCode|tostring) + " (" + $versionName + ")"),
-                "Removed the duplicate browser footer and stale empty-list line from the hidden Steam page",
-                "Server browser merges duplicate rows by server name across hosts; favorites, history and LAN stay separate",
-                "Double-tap a server row connects to it",
-                "RevEmu 96.03 ticket uses the server 31-bit SteamID for live job keys",
-                "Both ABIs included: arm64-v8a + armeabi-v7a; MetaMod/SourceMod included, offline-only mods"
-              ]
-            }' > out/vx-launcher.json
-          jq . out/vx-launcher.json >/dev/null
-
-          if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create latest \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "CS:S Android + Steam Auth" \
-              --notes "## What's New" \
-              --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
-          fi
-
-          gh release upload latest "$apk" out/build-info.json --repo "$GITHUB_REPOSITORY" --clobber
-          gh release view latest --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > out/release-body.txt
-          VCODE="$vcode" VNAME="$vname" python3 - <<'PY'
-          import os, pathlib, re
-          body = pathlib.Path("out/release-body.txt").read_text(encoding="utf-8")
-          manifest = pathlib.Path("out/vx-launcher.json").read_text(encoding="utf-8").strip()
-
-          steam_begin = "<!--VX_STEAM_AUTH_MANIFEST_BEGIN"
-          steam_end = "VX_STEAM_AUTH_MANIFEST_END-->"
-          steam = ""
-          i = body.find(steam_begin)
-          if i >= 0:
-              j = body.find(steam_end, i)
-              if j >= 0:
-                  steam = body[i:j + len(steam_end)]
-
-          vcode = os.environ["VCODE"]
-          vname = os.environ["VNAME"]
-          notes = "\n".join([
-              f"## VX Client - Build {vcode} ({vname})",
-              "",
-              "### What's new",
-              "- Removed the duplicate browser footer and stale empty-list line from the hidden Steam page",
-              "- Server browser merges duplicate rows by server name across hosts; favorites, history and LAN stay separate",
-              "- Double-tap a server row connects to it",
-              "- RevEmu 96.03 ticket uses the server 31-bit SteamID for live job keys",
-              "- Both ABIs included: arm64-v8a + armeabi-v7a; MetaMod/SourceMod included, offline-only mods",
-          ]) + "\n"
-          begin = "<!--VX_LAUNCHER_MANIFEST_BEGIN"
-          end = "VX_LAUNCHER_MANIFEST_END-->"
-          block = begin + "\n" + manifest + "\n" + end
-          out = notes.rstrip() + "\n\n"
-          if steam:
-              out += steam + "\n\n"
-          out += block + "\n"
-          pathlib.Path("out/release-body.txt").write_text(out, encoding="utf-8")
-          PY
-          title="CS:S Android + Steam Auth - Public Build ${vcode} (${vname}) / 22 (1.19)"
-          gh release edit latest --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file out/release-body.txt
-          echo "Published public VX build ${vcode} (${vname}) sha256=${sha} size=${size}"
+          notes="$(printf '%s\n' \
+            "Tester build - build ${vcode} (${vname})" \
+            "" \
+            "- Fixed SourceMod crash when closing the app or unloading MetaMod plugins." \
+            "- Duplicate SourceMod plugin load entries now shut down once." \
+            "- Zombie Plague and SourceMod mods can stay loaded until exit without a SIGSEGV." \
+            "- Both ABIs included (arm64-v8a + armeabi-v7a), source engine + MetaMod/SourceMod, offline-only mods." \
+            "" \
+            "Built from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID).")"
+          echo "Publishing $tag to private source-engine-advanced"
+          gh release create "$tag" "$apk" out/build-info.json \
+            --repo venomxtreme-cs/source-engine-advanced \
+            --target master \
+            --title "VX Client ${next} - build ${vcode} (${vname}) tester" \
+            --notes "$notes" \
+            --latest
