@@ -588,6 +588,8 @@ jobs:
             "" \
             "- Added ARM64 and ARM32 FireOutput signatures to sdktools gamedata so HookEntityOutput works on the stripped libserver.so (fixes zr_lasermines.smx)." \
             "- Stock SourceMod plugins are now compiled and packaged: 17 enabled in plugins/, 7 optional in plugins/disabled/." \
+            "- Mods tab now lists SourceMod plugins with per-plugin ON/OFF switches (moves .smx files between plugins/ and plugins/disabled/) and an IMPORT ADDON FILE picker that routes .smx/.txt/.inc/.sp/.cfg/.vdf/.json files to the correct SourceMod folder." \
+            "- Import plugin.zombiereloaded.txt via MODS -> IMPORT ADDON FILE; it lands in addons/sourcemod/gamedata/ and replaces the old copy." \
             "- No third-party mods are bundled; user-installed plugins remain untouched." \
             "- Keeps the SourceMod unload and iterative plugin scan fixes from builds 1405 and 1406." \
             "- Both ABIs included (arm64-v8a + armeabi-v7a), source engine + MetaMod/SourceMod, offline-only mods." \
