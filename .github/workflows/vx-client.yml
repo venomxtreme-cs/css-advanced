@@ -586,9 +586,9 @@ jobs:
           notes="$(printf '%s\n' \
             "Tester build - build ${vcode} (${vname})" \
             "" \
-            "- Fixed SourceMod crash when closing the app or unloading MetaMod plugins." \
-            "- Duplicate SourceMod plugin load entries now shut down once." \
-            "- Zombie Plague and SourceMod mods can stay loaded until exit without a SIGSEGV." \
+            "- Fixed SourceMod plugin directory scan stack overflow when plugins contain a directory loop or very deep tree." \
+            "- Plugin scan is iterative now, skips symlinked directories, and caps nesting at 32 levels." \
+            "- Keeps the SourceMod unload idempotence fix from build 1405." \
             "- Both ABIs included (arm64-v8a + armeabi-v7a), source engine + MetaMod/SourceMod, offline-only mods." \
             "" \
             "Built from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID).")"
