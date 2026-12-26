@@ -586,9 +586,9 @@ jobs:
           notes="$(printf '%s\n' \
             "Tester build - build ${vcode} (${vname})" \
             "" \
-            "- Fixed SourceMod plugin directory scan stack overflow when plugins contain a directory loop or very deep tree." \
-            "- Plugin scan is iterative now, skips symlinked directories, and caps nesting at 32 levels." \
-            "- Keeps the SourceMod unload idempotence fix from build 1405." \
+            "- Added ARM64 and ARM32 FireOutput signatures to sdktools gamedata so HookEntityOutput works on the stripped libserver.so (fixes zr_lasermines.smx)." \
+            "- No mods are bundled in the APK; user-installed plugins remain untouched." \
+            "- Keeps the SourceMod unload and iterative plugin scan fixes from builds 1405 and 1406." \
             "- Both ABIs included (arm64-v8a + armeabi-v7a), source engine + MetaMod/SourceMod, offline-only mods." \
             "" \
             "Built from $SRC_REPO@$SRC_SHA (workflow run $GITHUB_RUN_ID).")"
