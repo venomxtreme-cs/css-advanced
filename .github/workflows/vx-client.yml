@@ -1,4 +1,4 @@
-# Build VX Client (tester)
+﻿# Build VX Client (tester)
 # Tester-only workflow: builds engine + MetaMod/SourceMod for both ABIs and
 # publishes the signed tester APK to the PRIVATE source-engine-advanced
 # releases only.  It never uploads a public Actions artifact and never
@@ -185,6 +185,7 @@ jobs:
             build-essential pkg-config python3 python3-venv python3-pip git make
           python3 -m venv "$HOME/ambuild-venv"
           "$HOME/ambuild-venv/bin/pip" install --quiet \
+            "setuptools<81" \
             "git+https://github.com/alliedmodders/ambuild.git"
           echo "$HOME/ambuild-venv/bin" >> "$GITHUB_PATH"
       - name: Cache Android NDK
@@ -266,6 +267,7 @@ jobs:
             build-essential pkg-config python3 python3-venv python3-pip git make
           python3 -m venv "$HOME/ambuild-venv"
           "$HOME/ambuild-venv/bin/pip" install --quiet \
+            "setuptools<81" \
             "git+https://github.com/alliedmodders/ambuild.git"
           echo "$HOME/ambuild-venv/bin" >> "$GITHUB_PATH"
       - name: Cache Android NDK
