@@ -594,10 +594,9 @@ jobs:
               apkUrl: $apkUrl,
               notes: [
                 ("Build " + ($versionCode|tostring) + " (" + $versionName + ")"),
-                "Removed the duplicate browser footer and stale empty-list line from the hidden Steam page",
-                "Server browser merges duplicate rows by server name across hosts; favorites, history and LAN stay separate",
-                "Double-tap a server row connects to it",
-                "RevEmu 96.03 ticket uses the server 31-bit SteamID for live job keys",
+                "Fixed SourceMod crash when closing the app or unloading MetaMod plugins",
+                "Metamod duplicate SourceMod load entries now shut down once",
+                "Zombie Plague and SourceMod mods can stay loaded until exit without a SIGSEGV",
                 "Both ABIs included: arm64-v8a + armeabi-v7a; MetaMod/SourceMod included, offline-only mods"
               ]
             }' > out/vx-launcher.json
@@ -634,10 +633,9 @@ jobs:
               f"## VX Client - Build {vcode} ({vname})",
               "",
               "### What's new",
-              "- Removed the duplicate browser footer and stale empty-list line from the hidden Steam page",
-              "- Server browser merges duplicate rows by server name across hosts; favorites, history and LAN stay separate",
-              "- Double-tap a server row connects to it",
-              "- RevEmu 96.03 ticket uses the server 31-bit SteamID for live job keys",
+              "- Fixed SourceMod crash when closing the app or unloading MetaMod plugins",
+              "- Metamod duplicate SourceMod load entries now shut down once",
+              "- Zombie Plague and SourceMod mods can stay loaded until exit without a SIGSEGV",
               "- Both ABIs included: arm64-v8a + armeabi-v7a; MetaMod/SourceMod included, offline-only mods",
           ]) + "\n"
           begin = "<!--VX_LAUNCHER_MANIFEST_BEGIN"
