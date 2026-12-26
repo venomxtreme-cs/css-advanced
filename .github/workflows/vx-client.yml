@@ -630,15 +630,16 @@ jobs:
 
           vcode = os.environ["VCODE"]
           vname = os.environ["VNAME"]
-          notes = f"""## VX Client - Build {vcode} ({vname})
-
-### What's new
-- Removed the duplicate browser footer and stale empty-list line from the hidden Steam page
-- Server browser merges duplicate rows by server name across hosts; favorites, history and LAN stay separate
-- Double-tap a server row connects to it
-- RevEmu 96.03 ticket uses the server 31-bit SteamID for live job keys
-- Both ABIs included: arm64-v8a + armeabi-v7a; MetaMod/SourceMod included, offline-only mods
-"""
+          notes = "\n".join([
+              f"## VX Client - Build {vcode} ({vname})",
+              "",
+              "### What's new",
+              "- Removed the duplicate browser footer and stale empty-list line from the hidden Steam page",
+              "- Server browser merges duplicate rows by server name across hosts; favorites, history and LAN stay separate",
+              "- Double-tap a server row connects to it",
+              "- RevEmu 96.03 ticket uses the server 31-bit SteamID for live job keys",
+              "- Both ABIs included: arm64-v8a + armeabi-v7a; MetaMod/SourceMod included, offline-only mods",
+          ]) + "\n"
           begin = "<!--VX_LAUNCHER_MANIFEST_BEGIN"
           end = "VX_LAUNCHER_MANIFEST_END-->"
           block = begin + "\n" + manifest + "\n" + end
