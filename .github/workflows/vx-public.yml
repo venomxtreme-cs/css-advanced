@@ -1,0 +1,672 @@
+﻿# Build VX Client (public release)
+# Builds engine + MetaMod/SourceMod for both ABIs and publishes the signed
+# universal APK and launcher update manifest to the public latest release.
+name: Build VX Client (Public Release)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: vx-client-public-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  NDK_VERSION: "27.2.12479018"
+  API: "28"
+  # ccache keeps the object cache small enough to survive the 10 GB per-repo
+  # cache limit and compresses entries, which is what makes a rebuild reuse
+  # objects instead of starting cold.
+  CCACHE_COMPRESS: "true"
+  CCACHE_MAXSIZE: "3G"
+  CCACHE_COMPILERCHECK: "content"
+  CCACHE_SLOPPINESS: "file_stat_matches,include_file_ctime,include_file_mtime,time_macros"
+
+jobs:
+  engine-arm64:
+    name: engine (arm64-v8a)
+    runs-on: ubuntu-latest
+    # arm64 is the slowest job (sse2neon shim on every TU). 180 minutes was
+    # not enough on a 4 vCPU runner; stay under GitHub's 360 minute hard cap.
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: venomxtreme-cs/source-engine-advanced
+          ref: master
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+      - name: Record source commit
+        run: |
+          echo "SRC_REPO=venomxtreme-cs/source-engine-advanced" >> "$GITHUB_ENV"
+          echo "SRC_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 python3-venv python3-pip \
+            git make ccache \
+            zlib1g-dev libbz2-dev libpng-dev libjpeg-dev \
+            libfreetype6-dev libfontconfig1-dev libcurl4-gnutls-dev \
+            libedit-dev libopenal-dev
+      - name: Cache Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-ci/r27c
+          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
+      - name: Install Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null
+          mkdir -p android-ndk-ci
+          mv "$ANDROID_HOME/ndk/$NDK_VERSION" android-ndk-ci/r27c
+      - name: Point build at the NDK
+        run: |
+          NDK_ROOT="$GITHUB_WORKSPACE/android-ndk-ci/r27c"
+          [ -f "$NDK_ROOT/source.properties" ] || { echo "error: NDK missing at $NDK_ROOT"; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "Using NDK $(sed -n 's/^Pkg.Revision *= *//p' "$NDK_ROOT/source.properties" | head -1)"
+      - name: Apply port patches
+        run: python3 apply-port.py
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: source-engine/.ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ github.job }}-
+      - name: Show ccache state
+        run: ccache --show-stats || true
+      - name: Build engine (arm64-v8a)
+        env:
+          API: ${{ env.API }}
+        run: |
+          echo "Engine source: $SRC_REPO@$SRC_SHA"
+          ./build-arm64.sh --engine-only --abi=arm64-v8a
+      - name: Save engine libraries
+        uses: actions/cache/save@v4
+        with:
+          path: out/apk-libs/arm64-v8a
+          key: engine-libs-${{ github.run_id }}-arm64-v8a
+
+  engine-armv7:
+    name: engine (armeabi-v7a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: venomxtreme-cs/source-engine-advanced
+          ref: master
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+      - name: Record source commit
+        run: |
+          echo "SRC_REPO=venomxtreme-cs/source-engine-advanced" >> "$GITHUB_ENV"
+          echo "SRC_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 python3-venv python3-pip \
+            git make ccache \
+            zlib1g-dev libbz2-dev libpng-dev libjpeg-dev \
+            libfreetype6-dev libfontconfig1-dev libcurl4-gnutls-dev \
+            libedit-dev libopenal-dev
+      - name: Cache Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-ci/r27c
+          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
+      - name: Install Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null
+          mkdir -p android-ndk-ci
+          mv "$ANDROID_HOME/ndk/$NDK_VERSION" android-ndk-ci/r27c
+      - name: Point build at the NDK
+        run: |
+          NDK_ROOT="$GITHUB_WORKSPACE/android-ndk-ci/r27c"
+          [ -f "$NDK_ROOT/source.properties" ] || { echo "error: NDK missing at $NDK_ROOT"; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "Using NDK $(sed -n 's/^Pkg.Revision *= *//p' "$NDK_ROOT/source.properties" | head -1)"
+      - name: Apply port patches
+        run: python3 apply-port.py
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: source-engine/.ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ github.job }}-
+      - name: Show ccache state
+        run: ccache --show-stats || true
+      - name: Build engine (armeabi-v7a)
+        env:
+          API: ${{ env.API }}
+        run: |
+          echo "Engine source: $SRC_REPO@$SRC_SHA"
+          ./build-arm64.sh --engine-only --abi=armeabi-v7a
+      - name: Save engine libraries
+        uses: actions/cache/save@v4
+        with:
+          path: out/apk-libs/armeabi-v7a
+          key: engine-libs-${{ github.run_id }}-armeabi-v7a
+
+  mods-arm64:
+    name: mods (arm64-v8a)
+    needs: [engine-arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: venomxtreme-cs/source-engine-advanced
+          ref: master
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+      - name: Install mod build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 python3-venv python3-pip git make
+          python3 -m venv "$HOME/ambuild-venv"
+          "$HOME/ambuild-venv/bin/pip" install --quiet \
+            "setuptools<81" \
+            "git+https://github.com/alliedmodders/ambuild.git"
+          echo "$HOME/ambuild-venv/bin" >> "$GITHUB_PATH"
+      - name: Cache Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-ci/r27c
+          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
+      - name: Install Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null
+          mkdir -p android-ndk-ci
+          mv "$ANDROID_HOME/ndk/$NDK_VERSION" android-ndk-ci/r27c
+      - name: Point build at the NDK
+        run: |
+          NDK_ROOT="$GITHUB_WORKSPACE/android-ndk-ci/r27c"
+          [ -f "$NDK_ROOT/source.properties" ] || { echo "error: NDK missing at $NDK_ROOT"; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+      - name: Apply port patches
+        run: python3 apply-port.py
+      - name: Restore arm64 engine libraries
+        uses: actions/cache/restore@v4
+        with:
+          path: out/apk-libs/arm64-v8a
+          key: engine-libs-${{ github.run_id }}-arm64-v8a
+          fail-on-cache-miss: true
+      - name: Build MetaMod + SourceMod (arm64-v8a)
+        run: |
+          export PATH="$HOME/ambuild-venv/bin:$PATH"
+          ./build-arm64.sh --mods-only --abi=arm64-v8a
+      - name: Collect mod libraries (arm64-v8a)
+        run: |
+          set -euo pipefail
+          mkdir -p out/mod-libs/arm64-v8a
+          for f in server.so metamod.2.css.so sourcemod_mm.x64.so \
+                   sourcemod.2.css.so sourcemod.logic.so libsourcepawn.so \
+                   bintools.ext.so clientprefs.ext.so dbi.sqlite.ext.so \
+                   game.cstrike.ext.2.css.so sdkhooks.ext.2.css.so \
+                   sdktools.ext.2.css.so topmenus.ext.so; do
+            src="out/apk-libs/arm64-v8a/$f"
+            [ -f "$src" ] || { echo "error: missing arm64 mod lib $f"; exit 1; }
+            cp -f "$src" "out/mod-libs/arm64-v8a/$f"
+          done
+          [ -f out/addons-arm64-v8a/metamod/sourcemod.vdf ] || {
+            echo "error: addons tree missing metamod/sourcemod.vdf"; exit 1; }
+          [ -f out/addons-arm64-v8a/sourcemod/gamedata/sdkhooks.games/custom/css-arm64.txt ] || {
+            echo "error: arm64 gamedata override missing"; exit 1; }
+          find out/mod-libs/arm64-v8a -type f -name '*.so' -print0 \
+            | sort -z | xargs -0 sha256sum
+      - name: Save mod libraries and addons (arm64-v8a)
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            out/mod-libs/arm64-v8a
+            out/addons-arm64-v8a
+          key: mods-libs-${{ github.run_id }}-arm64-v8a
+
+  mods-armv7:
+    name: mods (armeabi-v7a)
+    needs: [engine-armv7]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: venomxtreme-cs/source-engine-advanced
+          ref: master
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+      - name: Install mod build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 python3-venv python3-pip git make
+          python3 -m venv "$HOME/ambuild-venv"
+          "$HOME/ambuild-venv/bin/pip" install --quiet \
+            "setuptools<81" \
+            "git+https://github.com/alliedmodders/ambuild.git"
+          echo "$HOME/ambuild-venv/bin" >> "$GITHUB_PATH"
+      - name: Cache Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-ci/r27c
+          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
+      - name: Install Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null
+          mkdir -p android-ndk-ci
+          mv "$ANDROID_HOME/ndk/$NDK_VERSION" android-ndk-ci/r27c
+      - name: Point build at the NDK
+        run: |
+          NDK_ROOT="$GITHUB_WORKSPACE/android-ndk-ci/r27c"
+          [ -f "$NDK_ROOT/source.properties" ] || { echo "error: NDK missing at $NDK_ROOT"; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+      - name: Apply port patches
+        run: python3 apply-port.py
+      - name: Restore armeabi-v7a engine libraries
+        uses: actions/cache/restore@v4
+        with:
+          path: out/apk-libs/armeabi-v7a
+          key: engine-libs-${{ github.run_id }}-armeabi-v7a
+          fail-on-cache-miss: true
+      - name: Build MetaMod + SourceMod (armeabi-v7a)
+        run: |
+          export PATH="$HOME/ambuild-venv/bin:$PATH"
+          ./build-arm64.sh --mods-only --abi=armeabi-v7a
+      - name: Collect mod libraries (armeabi-v7a)
+        run: |
+          set -euo pipefail
+          mkdir -p out/mod-libs/armeabi-v7a
+          for f in server.so metamod.2.css.so sourcemod_mm.x64.so \
+                   sourcemod.2.css.so sourcemod.logic.so libsourcepawn.so \
+                   bintools.ext.so clientprefs.ext.so dbi.sqlite.ext.so \
+                   game.cstrike.ext.2.css.so sdkhooks.ext.2.css.so \
+                   sdktools.ext.2.css.so topmenus.ext.so; do
+            src="out/apk-libs/armeabi-v7a/$f"
+            [ -f "$src" ] || { echo "error: missing armv7 mod lib $f"; exit 1; }
+            cp -f "$src" "out/mod-libs/armeabi-v7a/$f"
+          done
+          [ -f out/addons-armeabi-v7a/metamod/sourcemod.vdf ] || {
+            echo "error: addons tree missing metamod/sourcemod.vdf"; exit 1; }
+          [ -f out/addons-armeabi-v7a/sourcemod/gamedata/sdkhooks.games/custom/css-arm.txt ] || {
+            echo "error: arm32 gamedata override missing"; exit 1; }
+          find out/mod-libs/armeabi-v7a -type f -name '*.so' -print0 \
+            | sort -z | xargs -0 sha256sum
+      - name: Save mod libraries and addons (armeabi-v7a)
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            out/mod-libs/armeabi-v7a
+            out/addons-armeabi-v7a
+          key: mods-libs-${{ github.run_id }}-armeabi-v7a
+
+  # ---------------------------------------------------------------------------
+  # Release APK: engine + MetaMod/SourceMod for both ABIs, offline-only mods.
+  # Publishes the signed APK and launcher manifest to the public latest release.
+  # ---------------------------------------------------------------------------
+  apk:
+    name: apk (public release, signed)
+    needs: [engine-arm64, engine-armv7, mods-arm64, mods-armv7]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: venomxtreme-cs/source-engine-advanced
+          ref: master
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+      - name: Record source commit
+        run: |
+          echo "SRC_REPO=venomxtreme-cs/source-engine-advanced" >> "$GITHUB_ENV"
+          echo "SRC_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install \
+            "platforms;android-34" \
+            "build-tools;33.0.1" "build-tools;34.0.0" >/dev/null
+
+      - name: Restore arm64 engine libraries
+        uses: actions/cache/restore@v4
+        with:
+          path: out/apk-libs/arm64-v8a
+          key: engine-libs-${{ github.run_id }}-arm64-v8a
+          fail-on-cache-miss: true
+      - name: Restore armeabi-v7a engine libraries
+        uses: actions/cache/restore@v4
+        with:
+          path: out/apk-libs/armeabi-v7a
+          key: engine-libs-${{ github.run_id }}-armeabi-v7a
+          fail-on-cache-miss: true
+      - name: Restore arm64 mod libraries and addons
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            out/mod-libs/arm64-v8a
+            out/addons-arm64-v8a
+          key: mods-libs-${{ github.run_id }}-arm64-v8a
+          fail-on-cache-miss: true
+      - name: Restore armeabi-v7a mod libraries and addons
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            out/mod-libs/armeabi-v7a
+            out/addons-armeabi-v7a
+          key: mods-libs-${{ github.run_id }}-armeabi-v7a
+          fail-on-cache-miss: true
+
+      - name: Clone VX Client launcher
+        run: |
+          git clone --depth 1 \
+            https://github.com/venomxtreme-cs/sa-android-launcher.git launcher
+
+      # Public release keeps the update channel live and pins the release
+      # version to 1405 (1.09) without moving the private tester version code.
+      - name: Pin public release version and require update channel
+        run: |
+          set -euo pipefail
+          f=launcher/app/src/main/res/values/updates.xml
+          grep -q '<string name="update_manifest_url"[^>]*>https://' "$f" || {
+            echo "error: public update channel missing"
+            grep -n 'update_manifest_url' "$f"
+            exit 1
+          }
+          g=launcher/app/build.gradle
+          sed -i -E '/project\.ext\.vxVersionCode =/s/= [0-9]+/= 1405/' "$g"
+          grep -q 'project.ext.vxVersionCode = 1405' "$g" || {
+            echo "error: could not pin versionCode 1405"
+            grep -n 'vxVersionCode' "$g"
+            exit 1
+          }
+          grep -q 'project.ext.vxVersionName = "1.09"' "$g" || {
+            echo "error: versionName is not 1.09"
+            grep -n 'vxVersionName' "$g"
+            exit 1
+          }
+          grep -n 'vxVersionCode\|vxVersionName' "$g"
+
+      - name: Allow cleartext HTTP for server list
+        run: |
+          set -euo pipefail
+          f=launcher/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android:usesCleartextTraffic' "$f"; then
+            sed -i -E 's|<application|<application android:usesCleartextTraffic="true"|' "$f"
+          fi
+          grep -q 'android:usesCleartextTraffic="true"' "$f"
+
+      - name: Sync extras assets
+        run: |
+          set -euo pipefail
+          cp -f port/launcher/assets/extras_dir.vpk launcher/app/src/main/assets/extras_dir.vpk
+          sum="$(sha1sum port/launcher/assets/extras_dir.vpk | cut -d' ' -f1)"
+          sed -i -E "s|(<string name=\"vpk_checksum\" translatable=\"false\">)[0-9a-f]*(</string>)|\1${sum}\2|" \
+            launcher/app/src/main/res/values/vpk.xml
+          if ! grep -q "$sum" launcher/app/src/main/res/values/vpk.xml; then
+            echo "error: could not update vpk_checksum"
+            cat launcher/app/src/main/res/values/vpk.xml
+            exit 1
+          fi
+          echo "extras_dir.vpk sha1=$sum"
+
+      - name: Stage native libraries and addons
+        run: |
+          set -euo pipefail
+          echo "Source repository: $SRC_REPO"
+          echo "Source commit:     $SRC_SHA"
+
+          sed -i -E 's/compileSdk[[:space:]]+29/compileSdk 34/' launcher/app/build.gradle
+          grep -q 'compileSdk 34' launcher/app/build.gradle || {
+            echo "error: could not patch compileSdk in launcher/app/build.gradle"
+            grep -n 'compileSdk' launcher/app/build.gradle
+            exit 1
+          }
+
+          rm -rf launcher/app/src/main/jniLibs
+
+          for abi in arm64-v8a armeabi-v7a; do
+            src="out/apk-libs/$abi"
+            mod="out/mod-libs/$abi"
+            dest="launcher/app/src/main/jniLibs/$abi"
+            [ -d "$src" ] || { echo "error: missing engine libs $src"; exit 1; }
+            [ -d "$mod" ] || { echo "error: missing mod libs $mod"; exit 1; }
+            mkdir -p "$dest"
+
+            for lib in libengine.so libtier0.so libvstdlib.so libserver.so; do
+              [ -f "$src/$lib" ] || { echo "error: $abi/$lib missing from engine build"; exit 1; }
+            done
+            cp -f "$src"/*.so "$dest/"
+            # MetaMod's loader loads the real game DLL by this name.
+            cp -f "$src/libserver.so" "$dest/libserver_orig.so"
+
+            cp -f "$mod/server.so" "$dest/libmm_server.so"
+            cp -f "$mod/metamod.2.css.so" "$dest/libmetamod.2.css.so"
+            cp -f "$mod/sourcemod_mm.x64.so" "$dest/libsourcemod_mm.x64.so"
+            cp -f "$mod/sourcemod.2.css.so" "$dest/libsourcemod.2.css.so"
+            cp -f "$mod/sourcemod.logic.so" "$dest/libsourcemod.logic.so"
+            cp -f "$mod/libsourcepawn.so" "$dest/libsourcepawn.so"
+            for ext in bintools.ext clientprefs.ext dbi.sqlite.ext \
+                       game.cstrike.ext.2.css sdkhooks.ext.2.css \
+                       sdktools.ext.2.css topmenus.ext; do
+              cp -f "$mod/$ext.so" "$dest/lib$ext.so"
+            done
+
+            for lib in libmm_server.so libmetamod.2.css.so libsourcemod_mm.x64.so \
+                       libsourcemod.2.css.so libsourcemod.logic.so libsourcepawn.so \
+                       libserver_orig.so; do
+              [ -f "$dest/$lib" ] || { echo "error: $abi/$lib missing after staging"; exit 1; }
+            done
+            [ -f "$dest/libclient.so" ] || echo "warning: $abi/libclient.so not produced"
+          done
+
+          # Architecture-independent addon data tree.  Shared libraries are
+          # excluded; they load from jniLibs as lib*.so.
+          python3 - <<'PY'
+          import os, zipfile
+          src = "out/addons-arm64-v8a"
+          dst = "launcher/app/src/main/assets/addons.zip"
+          n = 0
+          with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+              for root, dirs, files in os.walk(src):
+                  for f in sorted(files):
+                      if f.lower().endswith(".so"):
+                          continue
+                      p = os.path.join(root, f)
+                      rel = os.path.relpath(p, src).replace(os.sep, "/")
+                      z.write(p, rel)
+                      n += 1
+          print("addons.zip entries:", n, "size:", os.path.getsize(dst))
+          if n < 100:
+              raise SystemExit("addons.zip looks empty")
+          PY
+          addons_sum="$(sha256sum launcher/app/src/main/assets/addons.zip | cut -c1-16)"
+          sed -i -E "s|(<string name=\"vx_addons_stamp\"[^>]*>)[^<]*(</string>)|\1${addons_sum}\2|" \
+            launcher/app/src/main/res/values/updates.xml
+          if ! grep -q "$addons_sum" launcher/app/src/main/res/values/updates.xml; then
+            echo "error: could not update vx_addons_stamp"
+            grep -n 'vx_addons_stamp' launcher/app/src/main/res/values/updates.xml
+            exit 1
+          fi
+
+          echo "Staged addons.zip sha256 prefix: $addons_sum"
+          echo "Staged native libraries (sha256):"
+          find launcher/app/src/main/jniLibs -type f -name '*.so' -print0 \
+            | sort -z | xargs -0 sha256sum
+
+      - name: Build APK (Gradle)
+        working-directory: launcher
+        run: |
+          chmod +x gradlew
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew --no-daemon assembleRelease; then
+              exit 0
+            fi
+            echo "Gradle attempt ${attempt} failed; retrying in $((attempt * 20))s"
+            sleep $((attempt * 20))
+          done
+          echo "Gradle build failed after 5 attempts"
+          exit 1
+
+      - name: Sign release APK
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          UNSIGNED="$(find launcher/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -1)"
+          [ -n "$UNSIGNED" ] || { echo "error: Gradle did not produce an APK"; find launcher/app/build/outputs -name '*.apk'; exit 1; }
+          echo "Unsigned APK: $UNSIGNED"
+          mkdir -p out
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" out/VXClient-universal-aligned.apk
+          "$BT/apksigner" sign \
+            --ks port/launcher/debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --out out/VXClient-universal.apk \
+            out/VXClient-universal-aligned.apk
+          rm -f out/VXClient-universal-aligned.apk
+          "$BT/apksigner" verify --print-certs out/VXClient-universal.apk
+          cp -f launcher/app/build/outputs/build-info.json out/build-info.json
+          echo "Build info: $(tr -d '\n' < out/build-info.json)"
+          grep -q '"versionCode": 1405' out/build-info.json || { echo "error: public build is not 1405"; cat out/build-info.json; exit 1; }
+          grep -q '"versionName": "1.09"' out/build-info.json || { echo "error: public versionName is not 1.09"; cat out/build-info.json; exit 1; }
+          echo "Packaged ABIs:"
+          unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/' | awk '{print $4}' | cut -d/ -f2 | sort -u
+          echo "Packaged mod libs:"
+          unzip -l out/VXClient-universal.apk | grep -E 'lib/(arm64-v8a|armeabi-v7a)/(libmm_server|libserver_orig|libmetamod\.2\.css|libsourcemod_mm\.x64|libsourcemod\.2\.css|libsourcemod\.logic|libsourcepawn)\.so' | awk '{print $4}' | sort
+          echo "Packaged addons asset:"
+          unzip -l out/VXClient-universal.apk | grep -E 'assets/addons\.zip' || true
+          sha256sum out/VXClient-universal.apk
+
+      # Publish the signed client and update manifest to the public latest channel.
+      - name: Publish signed APK to public latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=out/VXClient-universal.apk
+          [ -f "$apk" ] || { echo "error: $apk missing"; exit 1; }
+          sha="$(sha256sum "$apk" | cut -d' ' -f1)"
+          size="$(stat -c%s "$apk")"
+          published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/VXClient-universal.apk"
+          vcode="$(jq -r '.versionCode' out/build-info.json)"
+          vname="$(jq -r '.versionName' out/build-info.json)"
+          stamp="$(jq -r '.buildStamp' out/build-info.json)"
+          jq -n \
+            --argjson versionCode "$vcode" \
+            --arg versionName "$vname" \
+            --argjson buildStamp "$stamp" \
+            --arg published "$published" \
+            --argjson sizeBytes "$size" \
+            --arg sha256 "$sha" \
+            --arg apkUrl "$apk_url" \
+            '{
+              schema: 1,
+              app: "com.venomxtreme.valvesource",
+              channel: "stable",
+              versionCode: $versionCode,
+              versionName: $versionName,
+              buildStamp: $buildStamp,
+              minimumVersionCode: 0,
+              mandatory: true,
+              published: $published,
+              sizeBytes: $sizeBytes,
+              sha256: $sha256,
+              apkUrl: $apkUrl,
+              notes: [
+                ("Build " + ($versionCode|tostring) + " (" + $versionName + ")"),
+                "Added ARM64 and ARM32 FireOutput signatures to sdktools gamedata so HookEntityOutput works on the stripped libserver.so (fixes zr_lasermines.smx)",
+                "Stock SourceMod plugins are now compiled and packaged: 17 enabled in plugins/, 7 optional in plugins/disabled/",
+                "Mods tab lists SourceMod plugins with per-plugin ON/OFF switches and an IMPORT ADDON FILE picker for .smx/.txt/.inc/.sp/.cfg/.vdf/.json files",
+                "Keeps the SourceMod unload and iterative plugin scan fixes",
+                "Both ABIs included: arm64-v8a + armeabi-v7a; engine + MetaMod/SourceMod, offline-only mods"
+              ]
+            }' > out/vx-launcher.json
+          jq . out/vx-launcher.json >/dev/null
+
+          if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create latest \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "CS:S Android + Steam Auth" \
+              --notes "## What's New" \
+              --latest || gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null
+          fi
+
+          gh release upload latest "$apk" out/build-info.json --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > out/release-body.txt
+          VCODE="$vcode" VNAME="$vname" python3 - <<'PY'
+          import os, pathlib
+          body = pathlib.Path("out/release-body.txt").read_text(encoding="utf-8")
+          manifest = pathlib.Path("out/vx-launcher.json").read_text(encoding="utf-8").strip()
+
+          steam_begin = "<!--VX_STEAM_AUTH_MANIFEST_BEGIN"
+          steam_end = "VX_STEAM_AUTH_MANIFEST_END-->"
+          steam = ""
+          i = body.find(steam_begin)
+          if i >= 0:
+              j = body.find(steam_end, i)
+              if j >= 0:
+                  steam = body[i:j + len(steam_end)]
+
+          vcode = os.environ["VCODE"]
+          vname = os.environ["VNAME"]
+          notes = f"""## VX Client - Build {vcode} ({vname})
+
+          ### What's new
+          - Added ARM64 and ARM32 FireOutput signatures to sdktools gamedata so HookEntityOutput works on the stripped libserver.so (fixes zr_lasermines.smx)
+          - Stock SourceMod plugins are now compiled and packaged: 17 enabled in plugins/, 7 optional in plugins/disabled/
+          - Mods tab lists SourceMod plugins with per-plugin ON/OFF switches and an IMPORT ADDON FILE picker for .smx/.txt/.inc/.sp/.cfg/.vdf/.json files
+          - Keeps the SourceMod unload and iterative plugin scan fixes
+          - Both ABIs included: arm64-v8a + armeabi-v7a; engine + MetaMod/SourceMod, offline-only mods
+          """
+          begin = "<!--VX_LAUNCHER_MANIFEST_BEGIN"
+          end = "VX_LAUNCHER_MANIFEST_END-->"
+          block = begin + "\n" + manifest + "\n" + end
+          out = notes.rstrip() + "\n\n"
+          if steam:
+              out += steam + "\n\n"
+          out += block + "\n"
+          pathlib.Path("out/release-body.txt").write_text(out, encoding="utf-8")
+          PY
+          title="CS:S Android + Steam Auth - Public Build ${vcode} (${vname}) / 22 (1.19)"
+          gh release edit latest --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file out/release-body.txt
+          echo "Published public VX build ${vcode} (${vname}) sha256=${sha} size=${size}"
