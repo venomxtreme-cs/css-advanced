@@ -613,7 +613,7 @@ jobs:
               apkUrl: $apkUrl,
               notes: [
                 ("Build " + ($versionCode|tostring) + " (" + $versionName + ")"),
-                "Added ARM64 and ARM32 FireOutput signatures to sdktools gamedata so HookEntityOutput works on the stripped libserver.so (fixes zr_lasermines.smx)",
+                "Added ARM64 and ARM32 FireOutput signatures to sdktools gamedata so entity output hooks work on the stripped libserver.so",
                 "Stock SourceMod plugins are now compiled and packaged: 17 enabled in plugins/, 7 optional in plugins/disabled/",
                 "Mods tab lists SourceMod plugins with per-plugin ON/OFF switches and an IMPORT ADDON FILE picker for .smx/.txt/.inc/.sp/.cfg/.vdf/.json files",
                 "Keeps the SourceMod unload and iterative plugin scan fixes",
@@ -652,7 +652,7 @@ jobs:
           notes = f"""## VX Client - Build {vcode} ({vname})
 
           ### What's new
-          - Added ARM64 and ARM32 FireOutput signatures to sdktools gamedata so HookEntityOutput works on the stripped libserver.so (fixes zr_lasermines.smx)
+          - Added ARM64 and ARM32 FireOutput signatures to sdktools gamedata so entity output hooks work on the stripped libserver.so
           - Stock SourceMod plugins are now compiled and packaged: 17 enabled in plugins/, 7 optional in plugins/disabled/
           - Mods tab lists SourceMod plugins with per-plugin ON/OFF switches and an IMPORT ADDON FILE picker for .smx/.txt/.inc/.sp/.cfg/.vdf/.json files
           - Keeps the SourceMod unload and iterative plugin scan fixes
